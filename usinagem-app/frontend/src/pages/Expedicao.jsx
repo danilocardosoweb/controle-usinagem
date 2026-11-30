@@ -10,9 +10,42 @@ import KitsPanel from '../components/expedicao/KitsPanel'
 import CorrecaoApontamentoModal from '../components/CorrecaoApontamentoModal'
 import { useAuth } from '../contexts/AuthContext'
 import { isAdmin } from '../utils/auth'
+import { criarBuscaPesoLinear, dadosPesoApontamento, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../utils/pesoExpedicao'
+import { celulaExcelDataEntrega, vincularDatasEntrega } from '../utils/entregaRomaneio'
 import * as XLSX from 'xlsx'
 
+const normalizarUnidadeQuantidade = (valor) => {
+  const unidade = String(valor || '').trim().toUpperCase()
+  if (!unidade) return 'PC'
+  if (['PC', 'PCS', 'PÇ', 'PÇS', 'PECA', 'PEÇA', 'PECAS', 'PEÇAS'].includes(unidade)) return 'PC'
+  if (['KG', 'KGS', 'QUILO', 'QUILOS'].includes(unidade)) return 'KG'
+  return unidade
+}
+
+const normalizarCodigoProduto = (valor) => String(valor || '')
+  .trim()
+  .toUpperCase()
+  // Alguns apontamentos antigos registraram a letra O no trecho numerico do item.
+  .replace(/O/g, '0')
+
 const normalizarBuscaPalete = (valor) => String(valor || '').trim().toUpperCase().replace(/[\s-]+/g, '')
+
+const formatadorPeso = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+function PesoEstimado({ resumo }) {
+  if (resumo.kg === null) return <span className="text-gray-500">Sem estimativa</span>
+  return (
+    <>
+      <span className="whitespace-nowrap tabular-nums">{formatadorPeso.format(resumo.kg)} kg</span>
+      {resumo.semEstimativa > 0 && (
+        <span className="ml-2 text-xs font-medium text-amber-800"
+          title={`${resumo.semEstimativa} item(ns) sem peso estimado`}>
+          Parcial
+        </span>
+      )}
+    </>
+  )
+}
 
 export default function Expedicao() {
   const { user } = useAuth()
@@ -27,6 +60,9 @@ export default function Expedicao() {
   const { items: romaneios, loadItems: loadRomaneios, loading: carregandoRomaneios, error: erroRomaneios } = useSupabase('expedicao_romaneios')
   const { items: romaneioItens, loadItems: loadRomaneioItens, loading: carregandoItensRomaneio, error: erroItensRomaneio } = useSupabase('expedicao_romaneio_itens')
   const { items: ferramentasCfg } = useSupabase('ferramentas_cfg')
+  const buscarPesoLinear = useMemo(() => criarBuscaPesoLinear(ferramentasCfg), [ferramentasCfg])
+  const [unidadesPedidoPorSeq, setUnidadesPedidoPorSeq] = useState(() => new Map())
+  const [unidadesPedidoPorProduto, setUnidadesPedidoPorProduto] = useState(() => new Map())
 
   const [tab, setTab] = useState('dashboard')
   // Período padrão de 90 dias para incluir racks antigos pendentes
@@ -265,6 +301,78 @@ export default function Expedicao() {
     return resultado
   }, [apontamentosParaKits, racksExpedidosSet, conflitosPorRack])
 
+  useEffect(() => {
+    let ativo = true
+
+    const carregarUnidadesPedidos = async () => {
+      const mapa = new Map()
+      const unidadesPorProduto = new Map()
+      const tamanhoLote = 1000
+      let inicio = 0
+
+      while (ativo) {
+        const { data, error } = await supabase
+          .from('pedidos')
+          .select('id,pedido_seq,produto,unidade')
+          .order('id')
+          .range(inicio, inicio + tamanhoLote - 1)
+        if (error) {
+          console.error('Erro ao carregar unidades dos pedidos para a expedição:', error)
+          return
+        }
+
+        ;(data || []).forEach((pedido) => {
+          const chaves = [pedido?.pedido_seq, pedido?.id]
+            .map((valor) => String(valor || '').trim())
+            .filter(Boolean)
+          chaves.forEach((chave) => mapa.set(chave, normalizarUnidadeQuantidade(pedido?.unidade)))
+
+          const produto = normalizarCodigoProduto(pedido?.produto)
+          if (produto) {
+            if (!unidadesPorProduto.has(produto)) unidadesPorProduto.set(produto, new Set())
+            unidadesPorProduto.get(produto).add(normalizarUnidadeQuantidade(pedido?.unidade))
+          }
+        })
+
+        if (!data || data.length < tamanhoLote) break
+        inicio += tamanhoLote
+      }
+
+      if (ativo) {
+        setUnidadesPedidoPorSeq(mapa)
+        setUnidadesPedidoPorProduto(new Map(
+          [...unidadesPorProduto.entries()]
+            .filter(([, unidades]) => unidades.size === 1)
+            .map(([produto, unidades]) => [produto, [...unidades][0]])
+        ))
+      }
+    }
+
+    carregarUnidadesPedidos()
+    return () => { ativo = false }
+  }, [])
+
+  const obterUnidadeApontamento = (registro) => {
+    const unidadeDireta = registro?.unidade || registro?.unidade_medida
+    if (unidadeDireta) return normalizarUnidadeQuantidade(unidadeDireta)
+    const pedidoSeq = String(
+      registro?.pedido_seq || registro?.ordemTrabalho || registro?.ordem_trabalho || ''
+    ).trim()
+    const unidadePedido = unidadesPedidoPorSeq.get(pedidoSeq)
+    if (unidadePedido) return unidadePedido
+
+    const produto = normalizarCodigoProduto(registro?.produto || registro?.codigoPerfil)
+    const unidadeProduto = unidadesPedidoPorProduto.get(produto)
+    if (unidadeProduto) return unidadeProduto
+
+    // Apontamentos antigos não guardavam a unidade e o pedido pode já ter
+    // saído da carteira atual. Quantidade fracionária não pode representar PC.
+    const quantidade = Number(registro?.quantidade)
+    if (Number.isFinite(quantidade) && !Number.isInteger(quantidade)) return 'KG'
+
+    return 'PC'
+  }
+
   const racksAgrupados = useMemo(() => {
     const grupos = {}
     racksProtos.forEach(a => {
@@ -274,6 +382,7 @@ export default function Expedicao() {
         grupos[chave] = {
           rack,
           apontamentos: [],
+          pesos: [],
           totalPecas: 0,
           clientes: new Set(),
           produtos: new Set(),
@@ -284,6 +393,7 @@ export default function Expedicao() {
       const grupo = grupos[chave]
       grupo.apontamentos.push(a)
       grupo.totalPecas += Number(a.quantidade || 0)
+      grupo.pesos.push(estimarPesoApontamento(a, obterUnidadeApontamento(a), buscarPesoLinear))
       grupo.clientes.add(String(a.cliente || '').trim().toUpperCase())
       grupo.produtos.add(String(a.produto || a.codigoPerfil || ''))
       const pedidoValor = String(a.pedido_seq || a.ordemTrabalho || a.ordem_trabalho || a.pedido_cliente || a.pedidoCliente || '').trim()
@@ -294,7 +404,7 @@ export default function Expedicao() {
     const resultado = Object.values(grupos)
     console.log('📦 racksAgrupados:', resultado.length, 'racks prontos')
     return resultado
-  }, [racksProtos])
+  }, [racksProtos, unidadesPedidoPorSeq, unidadesPedidoPorProduto, buscarPesoLinear])
 
   const maquinasMap = useMemo(() => {
     const map = {}
@@ -401,30 +511,9 @@ export default function Expedicao() {
         throw new Error(`O palete ${rackComConflito.rack} tem saldo de clientes diferentes. Corrija os apontamentos antes de expedir.`)
       }
       const numeroRomaneio = gerarNumeroRomaneio()
-      const totalPecas = racksParaRomaneio.reduce((sum, rack) => sum + rack.totalPecas, 0)
       const clientesDoRomaneio = [...new Set(
         racksParaRomaneio.flatMap(rack => Array.from(rack.clientes)).filter(Boolean)
       )].join(', ')
-
-      const cfgFerramentas = Array.isArray(ferramentasCfg) ? ferramentasCfg : []
-      const buscarPesoLinear = (ferramenta, comprimentoMm) => {
-        const ferrNorm = String(ferramenta || '').toUpperCase().trim()
-        const compNorm = Number(comprimentoMm || 0) || 0
-        if (!ferrNorm) return 0
-
-        const porFerrComp = cfgFerramentas.find((cfg) => {
-          const ferrCfg = String(cfg?.ferramenta || '').toUpperCase().trim()
-          const compCfg = Number(cfg?.comprimento_mm || 0) || 0
-          return ferrCfg === ferrNorm && compCfg === compNorm
-        })
-        if (porFerrComp) return Number(porFerrComp.peso_linear || 0) || 0
-
-        const porFerramenta = cfgFerramentas.find((cfg) => {
-          const ferrCfg = String(cfg?.ferramenta || '').toUpperCase().trim()
-          return ferrCfg === ferrNorm
-        })
-        return Number(porFerramenta?.peso_linear || 0) || 0
-      }
 
       const itensBase = []
 
@@ -432,16 +521,8 @@ export default function Expedicao() {
         rack.apontamentos.forEach(apontamento => {
           const produtoCod = apontamento.produto || apontamento.codigoPerfil || ''
 
-          const ferramentaExtraida = (() => {
-            const m = produtoCod.match(/^([A-Za-z]+)(\d{4})/)
-            if (!m) return produtoCod
-            return `${m[1]}-${m[2]}`
-          })()
-
-          const compRaw = apontamento.comprimento_acabado_mm ?? apontamento.comprimentoAcabadoMm
-          const compNum = compRaw !== null && compRaw !== undefined && compRaw !== ''
-            ? Number(String(compRaw).replace(/\D/g, '')) || null
-            : null
+          const { ferramenta, comprimentoMm } = dadosPesoApontamento(apontamento)
+          const unidade = obterUnidadeApontamento(apontamento)
 
           const lotesExternosArr = Array.isArray(apontamento.lotes_externos) ? apontamento.lotes_externos : []
           const loteSimples = apontamento.lote_externo || apontamento.loteExterno || ''
@@ -449,33 +530,30 @@ export default function Expedicao() {
           const loteDoArray = lotesExternosArr.find(l => l && l !== '00000' && l !== '0') || ''
           const loteExterno = loteSimplesValido ? loteSimples : (loteDoArray || loteSimples || '')
 
-          const qtd = Number(apontamento.quantidade || 0) || 0
-          const pesoLinear = buscarPesoLinear(ferramentaExtraida, compNum)
-          const compM = (Number(compNum || 0) || 0) / 1000
-          const pesoEstimadoKg = (pesoLinear > 0 && compM > 0 && qtd > 0)
-            ? Number((pesoLinear * compM * qtd).toFixed(3))
-            : null
-
           itensBase.push({
             apontamento_id: apontamento.id,
             rack_ou_pallet: apontamento.rack_acabado || apontamento.rackAcabado || apontamento.rack_ou_pallet || apontamento.rackOuPallet,
             produto: produtoCod,
-            ferramenta: ferramentaExtraida,
-            comprimento_acabado_mm: compNum,
+            ferramenta,
+            comprimento_acabado_mm: comprimentoMm === null ? null : Math.round(comprimentoMm),
             quantidade: apontamento.quantidade,
+            unidade,
             cliente: apontamento.cliente,
             pedido_seq: apontamento.pedido_seq || apontamento.ordemTrabalho || apontamento.ordem_trabalho,
             pedido_cliente: apontamento.pedido_cliente || apontamento.pedidoCliente || '',
             lote_externo: loteExterno,
-            peso_estimado_kg: pesoEstimadoKg,
+            peso_estimado_kg: estimarPesoApontamento(apontamento, unidade, buscarPesoLinear),
             status_item: 'pendente'
           })
         })
       })
 
-      const pesoTotalEstimadoKg = Number(
-        itensBase.reduce((sum, item) => sum + (Number(item.peso_estimado_kg || 0) || 0), 0).toFixed(3)
-      )
+      const { kg: pesoTotalEstimadoKg } = resumirPesos(itensBase.map(item => item.peso_estimado_kg))
+      const totalPecas = itensBase.filter(item => item.unidade === 'PC')
+        .reduce((total, item) => total + Number(item.quantidade || 0), 0)
+      if (!Number.isInteger(totalPecas)) {
+        throw new Error(`Quantidade em PC inválida: ${totalPecas}. Revise a unidade dos itens selecionados.`)
+      }
 
       const { data: novoRomaneio, error: erroRomaneio } = await supabaseService.supabase
         .from('expedicao_romaneios')
@@ -486,7 +564,7 @@ export default function Expedicao() {
           total_racks: racksParaRomaneio.length,
           total_pecas: totalPecas,
           cliente: clientesDoRomaneio,
-          peso_total_estimado_kg: pesoTotalEstimadoKg > 0 ? pesoTotalEstimadoKg : null
+          peso_total_estimado_kg: pesoTotalEstimadoKg
         })
         .select()
 
@@ -561,6 +639,33 @@ export default function Expedicao() {
     }
   }
 
+  const carregarDatasEntrega = async (itens) => {
+    const sequencias = [...new Set(itens.map(item => String(item.pedido_seq ?? '').trim()).filter(Boolean))]
+    const pedidos = []
+    const tamanhoLote = 50
+    let consultaIncompleta = false
+    for (let inicio = 0; inicio < sequencias.length; inicio += tamanhoLote) {
+      const { data, error } = await supabaseService.supabase
+        .from('pedidos')
+        .select('pedido_seq,cliente,produto,dt_fatura')
+        .in('pedido_seq', sequencias.slice(inicio, inicio + tamanhoLote))
+      if (error) {
+        console.error('Erro ao consultar datas de entrega:', error)
+        consultaIncompleta = true
+      } else {
+        pedidos.push(...(data || []))
+      }
+    }
+    if (consultaIncompleta) {
+      await avisarOperacao({
+        tipo: 'warning',
+        titulo: 'Datas de entrega indisponíveis',
+        mensagem: 'Não foi possível consultar todas as datas. O romaneio será gerado com as datas disponíveis.',
+      })
+    }
+    return vincularDatasEntrega(itens, pedidos)
+  }
+
   const abrirImpressao = async (romaneio) => {
     try {
       const { data: itens, error } = await supabaseService.supabase
@@ -568,7 +673,7 @@ export default function Expedicao() {
         .select('*')
         .eq('romaneio_id', romaneio.id)
       if (error) throw error
-      setItensRomaneioSelecionado(itens || [])
+      setItensRomaneioSelecionado(await carregarDatasEntrega(itens || []))
       setRomaneioSelecionado(romaneio)
       setImpressaoModalAberto(true)
     } catch (erro) {
@@ -1128,11 +1233,12 @@ export default function Expedicao() {
 
   const exportarParaExcel = async (romaneio) => {
     try {
-      const { data: itens, error: erroItens } = await supabaseService.supabase
+      const { data: itensBrutos, error: erroItens } = await supabaseService.supabase
         .from('expedicao_romaneio_itens')
         .select('*')
         .eq('romaneio_id', romaneio.id)
       if (erroItens) throw erroItens
+      const itens = await carregarDatasEntrega(itensBrutos || [])
 
       // Formatador pt-BR para números
       const formatarNumero = (valor) => {
@@ -1151,7 +1257,7 @@ export default function Expedicao() {
         ['Peso Total Estimado (kg):', formatarNumero(romaneio.peso_total_estimado_kg)],
         [],
         ['ITENS DO ROMANEIO'],
-        ['Rack', 'Produto', 'Ferramenta', 'Comp. Acabado (mm)', 'Quantidade', 'Peso Estimado (kg)', 'Cliente', 'Pedido', 'Pedido Cliente', 'Lote Externo', 'Status']
+        ['Rack', 'Produto', 'Ferramenta', 'Comp. Acabado (mm)', 'Quantidade', 'Peso Estimado (kg)', 'Cliente', 'Pedido', 'Pedido Cliente', 'Data de Entrega', 'Lote Externo', 'Status']
       ]
 
       itens.forEach(item => {
@@ -1165,12 +1271,16 @@ export default function Expedicao() {
           item.cliente || '',
           item.pedido_seq || '',
           item.pedido_cliente || '',
+          celulaExcelDataEntrega(item.data_entrega),
           item.lote_externo || '',
           item.status_item || 'pendente'
         ])
       })
 
       const ws = XLSX.utils.aoa_to_sheet(dados)
+      const colunaEntrega = dados[9].indexOf('Data de Entrega')
+      ws['!cols'] = []
+      ws['!cols'][colunaEntrega] = { wch: 17 }
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Romaneio')
       XLSX.writeFile(wb, `${romaneio.numero_romaneio}.xlsx`)
@@ -1182,6 +1292,16 @@ export default function Expedicao() {
       })
     }
   }
+
+  const itensPorRomaneio = useMemo(() => {
+    const grupos = new Map()
+    for (const item of romaneioItens || []) {
+      const chave = String(item.romaneio_id)
+      if (!grupos.has(chave)) grupos.set(chave, [])
+      grupos.get(chave).push(item)
+    }
+    return grupos
+  }, [romaneioItens])
 
   const romaneiosFiltrados = useMemo(() => {
     const lista = Array.isArray(romaneios) ? [...romaneios] : []
@@ -1451,7 +1571,7 @@ export default function Expedicao() {
             </div>
 
             {/* Tabela por Cliente */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-lg shadow overflow-x-auto">
               {clientesAgrupados.length === 0 ? (
                 <div className="p-12 text-center text-gray-500">
                   <FaBox className="mx-auto text-4xl text-gray-300 mb-3" />
@@ -1467,6 +1587,7 @@ export default function Expedicao() {
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Produtos</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Pedidos</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Total Peças</th>
+                      <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Ações</th>
                     </tr>
                   </thead>
@@ -1488,6 +1609,9 @@ export default function Expedicao() {
                           {cg.pedidos.size ? Array.from(cg.pedidos).slice(0, 2).join(', ') + (cg.pedidos.size > 2 ? ` +${cg.pedidos.size - 2}` : '') : '-'}
                         </td>
                         <td className="px-6 py-4 font-bold text-gray-800">{cg.totalPecas.toLocaleString('pt-BR')} PC</td>
+                        <td className="px-4 py-4 text-right text-sm font-semibold text-gray-800">
+                          <PesoEstimado resumo={resumirPesos(cg.racks.flatMap(rack => rack.pesos))} />
+                        </td>
                         <td className="px-6 py-4">
                           <button
                             onClick={() => abrirDetalhesCliente(cg)}
@@ -1705,7 +1829,7 @@ export default function Expedicao() {
               </button>
           </div>
 
-          <div className="bg-white rounded-lg shadow overflow-hidden">
+          <div className="bg-white rounded-lg shadow overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-100 border-b">
                 <tr>
@@ -1714,6 +1838,7 @@ export default function Expedicao() {
                   <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Data</th>
                   <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Racks</th>
                   <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Peças</th>
+                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
                   <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Status</th>
                   <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Ações</th>
                 </tr>
@@ -1726,6 +1851,9 @@ export default function Expedicao() {
                     <td className="px-6 py-3 text-sm text-gray-600">{new Date(rom.data_criacao).toLocaleDateString('pt-BR')}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{rom.total_racks}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{rom.total_pecas}</td>
+                    <td className="px-4 py-3 text-right text-sm font-semibold text-gray-800">
+                      <PesoEstimado resumo={resumirPesoRomaneio(rom, itensPorRomaneio.get(String(rom.id)) || [], obterUnidadeApontamento)} />
+                    </td>
                     <td className="px-6 py-3">
                       <span className={`px-3 py-1 rounded-full text-xs font-medium ${
                         rom.status === 'pendente' ? 'bg-yellow-100 text-yellow-800' :
@@ -2410,6 +2538,7 @@ export default function Expedicao() {
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Pedido</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Comp. Acabado</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Peças</th>
+                    <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Amarrados</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Operador</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Data</th>
@@ -2447,6 +2576,9 @@ export default function Expedicao() {
                           {rack.comprimentos && rack.comprimentos.size ? Array.from(rack.comprimentos).join(', ') : '-'}
                         </td>
                         <td className="px-4 py-3 font-bold text-gray-800">{rack.totalPecas.toLocaleString('pt-BR')} PC</td>
+                        <td className="px-4 py-3 text-right text-sm font-semibold text-gray-800">
+                          <PesoEstimado resumo={resumirPesos(rack.pesos)} />
+                        </td>
                         <td className="px-4 py-3 text-sm">
                           {(() => {
                             const produto = Array.from(rack.produtos)[0] || ''
@@ -2470,7 +2602,7 @@ export default function Expedicao() {
                     )
                   })}
                   {!racksFiltradosModal.length && (
-                    <tr><td colSpan="9" className="p-6 text-center text-gray-600">
+                    <tr><td colSpan="10" className="p-6 text-center text-gray-600">
                       <span role="status">{mensagemBuscaPalete()}</span>
                     </td></tr>
                   )}

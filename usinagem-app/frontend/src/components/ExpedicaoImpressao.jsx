@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { FaPrint, FaTimes, FaFileExcel, FaFileAlt } from 'react-icons/fa'
 import ReimpressaoApontamentosModal from './ReimpressaoApontamentosModal'
+import { formatarDataEntrega } from '../utils/entregaRomaneio'
 
 const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR')
 const fmtDec = (n, dec = 1) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
@@ -91,7 +92,10 @@ export default function ExpedicaoImpressao({ romaneio, itens, onClose, apontamen
           .signatures { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 40px; margin-top: 32px; font-size: 10px; }
           .sig-block { text-align: center; }
           .sig-line { border-top: 1px solid #333; padding-top: 4px; margin-top: 40px; }
-          @media print { body { margin: 12px; } }
+          @media print {
+            body { margin: 12px; }
+            thead th, tbody td { padding-left: 4px; padding-right: 4px; }
+          }
         </style>
       </head>
       <body>
@@ -155,6 +159,7 @@ export default function ExpedicaoImpressao({ romaneio, itens, onClose, apontamen
               <th>Cliente</th>
               <th>Pedido Seq</th>
               <th>Pedido Cliente</th>
+              <th>Data de Entrega</th>
               ${temDescricao ? '<th>Nome Descritivo</th>' : ''}
               <th>Lote Externo</th>
             </tr>
@@ -173,6 +178,7 @@ export default function ExpedicaoImpressao({ romaneio, itens, onClose, apontamen
                 <td>${item.cliente || '-'}</td>
                 <td>${item.pedido_seq || '-'}</td>
                 <td><strong>${item.pedido_cliente || '-'}</strong></td>
+                <td class="nowrap">${formatarDataEntrega(item.data_entrega) || '-'}</td>
                 ${temDescricao ? `<td style="color:#1e40af;font-weight:600">${nomeKit}</td>` : ''}
                 <td>${item.lote_externo || '-'}</td>
               </tr>`).join('')}
@@ -301,6 +307,7 @@ export default function ExpedicaoImpressao({ romaneio, itens, onClose, apontamen
                 <th className="px-3 py-2.5 text-left">Cliente</th>
                 <th className="px-3 py-2.5 text-left">Pedido Seq</th>
                 <th className="px-3 py-2.5 text-left">Pedido Cliente</th>
+                <th className="px-3 py-2.5 text-left whitespace-nowrap">Data de Entrega</th>
                 {temDescricao && <th className="px-3 py-2.5 text-left">Nome Descritivo</th>}
                 <th className="px-3 py-2.5 text-left rounded-tr-lg">Lote Externo</th>
               </tr>
@@ -319,6 +326,7 @@ export default function ExpedicaoImpressao({ romaneio, itens, onClose, apontamen
                   <td className="px-3 py-2 text-gray-700">{item.cliente || '-'}</td>
                   <td className="px-3 py-2 text-gray-700">{item.pedido_seq || '-'}</td>
                   <td className="px-3 py-2 text-gray-700 font-semibold">{item.pedido_cliente || '-'}</td>
+                  <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{formatarDataEntrega(item.data_entrega) || '-'}</td>
                   {temDescricao && (
                     <td className="px-3 py-2 text-blue-700 font-semibold text-xs">{nomeKit}</td>
                   )}
