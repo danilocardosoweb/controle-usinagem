@@ -304,17 +304,16 @@ class SupabaseService {
 
     try {
       // Para tabelas grandes, buscar todos os registros com paginação
-      const tabelasGrandes = ['lotes', 'expedicao_romaneio_itens', 'apontamentos']
+      const tabelasGrandes = ['lotes', 'ferramentas_cfg', 'expedicao_romaneio_itens', 'apontamentos']
       if (tabelasGrandes.includes(tableName)) {
         let allData = [];
         let from = 0;
         const batchSize = 1000;
         
         while (true) {
-          const { data, error } = await this.supabase
-            .from(tableName)
-            .select('*')
-            .range(from, from + batchSize - 1);
+          let consulta = this.supabase.from(tableName).select('*');
+          if (tableName === 'ferramentas_cfg') consulta = consulta.order('id');
+          const { data, error } = await consulta.range(from, from + batchSize - 1);
 
           if (error) {
             console.error(`Erro ao buscar ${tableName} (lote ${from}-${from + batchSize - 1}):`, error);

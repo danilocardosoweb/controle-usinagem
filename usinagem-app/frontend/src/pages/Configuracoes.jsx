@@ -11,6 +11,7 @@ import PrintService from '../services/PrintService'
 import auditoriaService from '../services/AuditoriaService'
 import CodigosProdutosClientesTab from '../components/CodigosProdutosClientesTab'
 import GerenciadorDocumentosFerramentas from '../components/GerenciadorDocumentosFerramentas'
+import ImportarPesosFerramentas from '../components/ImportarPesosFerramentas'
 
 const Configuracoes = () => {
   const { user } = useAuth()
@@ -47,6 +48,7 @@ const Configuracoes = () => {
   // Configurações de Ferramentas
   const {
     items: ferramentasCfg,
+    loadItems: recarregarFerramentasCfg,
     addItem: addCfg,
     updateItem: updateCfg,
     removeItem: removeCfg
@@ -2021,6 +2023,7 @@ const Configuracoes = () => {
               <p>Suporta Excel (.xlsx, .xls)</p>
             </div>
           </div>
+          <ImportarPesosFerramentas recarregar={recarregarFerramentasCfg} />
         </div>
       )}
 
