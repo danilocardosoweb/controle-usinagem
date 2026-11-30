@@ -2808,39 +2808,33 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   // Gerar ou reutilizar rack quando o modal de confirmação é aberto
   useEffect(() => {
     if (!confirmarAberto) return
+    let ativo = true
+    setEditandoRack(false)
 
     const gerarOuReutilizarRack = async () => {
       try {
-        // Primeiro, verificar se existe um rack em aberto para o mesmo produto/ordem
         const rackEmAberto = await supabaseService.buscarRackEmAberto(
-          formData.produto,
-          formData.ordemTrabalho
+          formData.codigoPerfil,
+          formData.ordemTrabalho,
+          formData.cliente
         )
-
-        setEditandoRack(false)
-        if (rackEmAberto) {
-          // Reutilizar rack existente — checkbox padrão = false (rack ainda não finalizado)
-          console.log('Rack em aberto encontrado:', rackEmAberto)
-          setFormData(prev => ({ ...prev, rack_acabado: rackEmAberto }))
-          setFinalizarRack(false)
-        } else {
-          // Novo rack — checkbox padrão = true (finalizar ao confirmar)
-          const proximoRack = await supabaseService.obterProximoRackUsinagem()
-          if (proximoRack) {
-            console.log('Novo rack gerado:', proximoRack)
-            setFormData(prev => ({ ...prev, rack_acabado: proximoRack }))
-          }
-          setFinalizarRack(true)
-        }
+        if (!ativo) return
+        const palete = String(rackEmAberto || await supabaseService.obterProximoRackUsinagem() || '').trim()
+        if (!ativo) return
+        if (!palete) throw new Error('Palete acabado nao retornado.')
+        setFormData(prev => ({ ...prev, rack_acabado: palete }))
+        setFinalizarRack(!rackEmAberto)
       } catch (err) {
+        if (!ativo) return
         console.error('Erro ao gerar/reutilizar rack:', err)
         setFinalizarRack(true)
-        setEditandoRack(false)
+        setEditandoRack(true)
       }
     }
 
     gerarOuReutilizarRack()
-  }, [confirmarAberto, formData.produto, formData.ordemTrabalho])
+    return () => { ativo = false }
+  }, [confirmarAberto, formData.codigoPerfil, formData.ordemTrabalho, formData.cliente])
 
   // Pedido genérico fixo para testes e trabalhos sem pedido formal
   const PEDIDO_GENERICO = {
@@ -3073,12 +3067,18 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     setComprimentoRefugo('')
     setDurezaMaterial('')
     setOcorrenciasAnomalias('')
+    setFormData(prev => ({ ...prev, rack_acabado: '' }))
     setConfirmarAberto(true)
   }
 
   const concluirRegistro = async (forcarConfirmacao = false) => {
     const qtdForm = Number(formData.quantidade || 0)
     const qtdConf = Number(qtdConfirmada || 0)
+    const paleteAcabado = String(formData.rack_acabado || '').trim().toUpperCase()
+    if (!paleteAcabado) {
+      alert('Aguarde a geração do palete acabado ou informe o número antes de confirmar.')
+      return
+    }
     if (modo === 'embalagem' && formData.processoEmbalagem === 'rebarbar_embalar' && !String(formData.etapaEmbalagem || '').trim()) {
       alert('Selecione a Etapa (Rebarbar/Limpeza ou Embalagem).')
       return
@@ -3160,7 +3160,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
       ordem_trabalho: formData.ordemTrabalho || '',
       observacoes: formData.observacoes || '',
       rack_ou_pallet: rackOuPallet || '',
-      rack_acabado: formData.rack_acabado || '',
+      rack_acabado: paleteAcabado,
       dureza_material: durezaMaterial || '',
       ocorrencias_anomalias: ocorrenciasAnomalias || '',
       rack_finalizado: finalizarRack || false,
@@ -3187,6 +3187,10 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
       
     } catch (err) {
       console.error('Falha ao registrar apontamento no Supabase:', err)
+      if (err?.code === '23514' && err.message?.startsWith('Palete ')) {
+        alert(err.message)
+        return
+      }
       alert('Não foi possível registrar o apontamento no Supabase. Verifique a conexão e o schema.\nDetalhes: ' + (err?.message || 'erro desconhecido'))
       return
     }

@@ -197,6 +197,17 @@ export default function Expedicao() {
     return new Set(itensEmRomaneio)
   }, [romaneios, romaneioItens])
 
+  const conflitosPorRack = useMemo(() => {
+    const clientesPorRack = new Map()
+    for (const item of apontamentosParaKits || []) {
+      const rack = normalizarBuscaPalete(item.rack_acabado || item.rackAcabado || item.rack_ou_pallet || item.rackOuPallet)
+      if (!/^USI\d+$/.test(rack) || !(Number(item.quantidade) > 0)) continue
+      if (!clientesPorRack.has(rack)) clientesPorRack.set(rack, new Set())
+      clientesPorRack.get(rack).add(String(item.cliente || '').trim().toUpperCase())
+    }
+    return new Map([...clientesPorRack].filter(([, clientes]) => clientes.size > 1))
+  }, [apontamentosParaKits])
+
   const racksProtos = useMemo(() => {
     // Usar apontamentosParaKits para incluir TODOS os racks sem filtro de data
     let bloqueados = 0
@@ -206,7 +217,8 @@ export default function Expedicao() {
         // Filtrar apontamentos de usinagem que têm rack_acabado preenchido
         const rackBase = a.rack_acabado || a.rackAcabado || a.rack_ou_pallet || a.rackOuPallet || ''
         const rackNormalizado = String(rackBase).trim().toUpperCase()
-        if (rackNormalizado.length === 0) return false
+        if (rackNormalizado.length === 0 || !(Number(a.quantidade) > 0)) return false
+        if (conflitosPorRack.has(normalizarBuscaPalete(rackNormalizado))) return false
 
         // Apenas racks que começam com USI
         if (!rackNormalizado.startsWith('USI')) return false
@@ -227,7 +239,7 @@ export default function Expedicao() {
     console.log('📊 racksProtos:', resultado.length, 'disponíveis |', bloqueados, 'bloqueados por romaneio')
     
     return resultado
-  }, [apontamentosParaKits, filtroCliente, filtroProduto, racksExpedidosSet])
+  }, [apontamentosParaKits, filtroCliente, filtroProduto, racksExpedidosSet, conflitosPorRack])
 
   // Apontamentos para Kits: SEM filtro de data, inclui TODOS os racks não expedidos
   const apontamentosParaKitsFiltrados = useMemo(() => {
@@ -237,7 +249,8 @@ export default function Expedicao() {
         const rackBase = a.rack_acabado || a.rackAcabado || a.rack_ou_pallet || a.rackOuPallet || ''
         const rackNormalizado = String(rackBase).trim().toUpperCase()
         const temRack = rackNormalizado.length > 0
-        if (!temRack) return false
+        if (!temRack || !(Number(a.quantidade) > 0)) return false
+        if (conflitosPorRack.has(normalizarBuscaPalete(rackNormalizado))) return false
         
         // Excluir racks que já foram expedidos ou marcados com romaneio_numero
         if (racksExpedidosSet.has(rackNormalizado)) return false
@@ -250,14 +263,15 @@ export default function Expedicao() {
     console.log('🎯 kits:', resultado.length, 'apontamentos disponíveis de', apontamentosParaKits.length, 'total')
     
     return resultado
-  }, [apontamentosParaKits, racksExpedidosSet])
+  }, [apontamentosParaKits, racksExpedidosSet, conflitosPorRack])
 
   const racksAgrupados = useMemo(() => {
     const grupos = {}
     racksProtos.forEach(a => {
       const rack = String(a.rack_acabado || a.rackAcabado || a.rack_ou_pallet || a.rackOuPallet || 'SEM_RACK').trim()
-      if (!grupos[rack]) {
-        grupos[rack] = {
+      const chave = normalizarBuscaPalete(rack)
+      if (!grupos[chave]) {
+        grupos[chave] = {
           rack,
           apontamentos: [],
           totalPecas: 0,
@@ -267,14 +281,15 @@ export default function Expedicao() {
           comprimentos: new Set()
         }
       }
-      grupos[rack].apontamentos.push(a)
-      grupos[rack].totalPecas += Number(a.quantidade || 0)
-      grupos[rack].clientes.add(String(a.cliente || ''))
-      grupos[rack].produtos.add(String(a.produto || a.codigoPerfil || ''))
+      const grupo = grupos[chave]
+      grupo.apontamentos.push(a)
+      grupo.totalPecas += Number(a.quantidade || 0)
+      grupo.clientes.add(String(a.cliente || '').trim().toUpperCase())
+      grupo.produtos.add(String(a.produto || a.codigoPerfil || ''))
       const pedidoValor = String(a.pedido_seq || a.ordemTrabalho || a.ordem_trabalho || a.pedido_cliente || a.pedidoCliente || '').trim()
-      if (pedidoValor) grupos[rack].pedidos.add(pedidoValor)
+      if (pedidoValor) grupo.pedidos.add(pedidoValor)
       const compVal = a.comprimento_acabado_mm || a.comprimentoAcabadoMm
-      if (compVal) grupos[rack].comprimentos.add(`${compVal}mm`)
+      if (compVal) grupo.comprimentos.add(`${compVal}mm`)
     })
     const resultado = Object.values(grupos)
     console.log('📦 racksAgrupados:', resultado.length, 'racks prontos')
@@ -381,6 +396,10 @@ export default function Expedicao() {
     }
 
     try {
+      const rackComConflito = racksParaRomaneio.find(rack => conflitosPorRack.has(normalizarBuscaPalete(rack.rack)))
+      if (rackComConflito) {
+        throw new Error(`O palete ${rackComConflito.rack} tem saldo de clientes diferentes. Corrija os apontamentos antes de expedir.`)
+      }
       const numeroRomaneio = gerarNumeroRomaneio()
       const totalPecas = racksParaRomaneio.reduce((sum, rack) => sum + rack.totalPecas, 0)
       const clientesDoRomaneio = [...new Set(
@@ -593,6 +612,9 @@ export default function Expedicao() {
     if (!/^(?:USI)?\d+$/.test(busca)) return 'Nenhum palete encontrado na lista para este filtro.'
     const chave = busca.startsWith('USI') ? busca : `USI${busca}`
     const palete = `USI-${chave.slice(3)}`
+    if (conflitosPorRack.has(chave)) {
+      return `O palete ${palete} está bloqueado: há saldo de clientes diferentes no mesmo número.`
+    }
     if (erroRomaneios || erroItensRomaneio || erroRacks) return `Não foi possível verificar o palete ${palete}.`
     if (carregandoRomaneios || carregandoItensRomaneio || carregandoRacks) return `Consultando o palete ${palete}…`
 
@@ -1362,6 +1384,14 @@ export default function Expedicao() {
         {/* Conteúdo */}
         {tab === 'dashboard' && (
           <div className="space-y-6">
+            {conflitosPorRack.size > 0 && (
+              <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                <strong>Paletes bloqueados por conflito de clientes:</strong>{' '}
+                {[...conflitosPorRack].map(([rack, clientes]) =>
+                  `USI-${rack.slice(3)} (${[...clientes].map(cliente => cliente || 'sem cliente').join(' / ')})`
+                ).join('; ')}. Confira as etiquetas e corrija os apontamentos antes de gerar o romaneio.
+              </div>
+            )}
             {/* Filtros */}
             <div className="bg-white p-4 rounded-lg shadow">
               <div className="flex flex-wrap gap-3 items-end">

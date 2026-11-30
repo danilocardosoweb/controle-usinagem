@@ -452,12 +452,14 @@ class SupabaseService {
   }
 
   /**
-   * Busca rack em aberto para o mesmo produto/ordem nas últimas 24 horas
+   * Busca rack em aberto para o mesmo cliente, produto e ordem nas últimas 24 horas
    * @param {string} produto - Código do produto
    * @param {string} ordemTrabalho - Número da ordem de trabalho
+   * @param {string} cliente - Nome do cliente
    * @returns {Promise<string|null>} - Número do rack em aberto ou null
    */
-  async buscarRackEmAberto(produto, ordemTrabalho) {
+  async buscarRackEmAberto(produto, ordemTrabalho, cliente) {
+    if (![produto, ordemTrabalho, cliente].every(valor => String(valor || '').trim())) return null
     await this.init();
 
     try {
@@ -470,6 +472,8 @@ class SupabaseService {
         .select('rack_acabado, created_at, rack_finalizado')
         .eq('produto', produto)
         .eq('ordem_trabalho', ordemTrabalho)
+        .eq('cliente', cliente)
+        .gt('quantidade', 0)
         .not('rack_acabado', 'is', null)
         .not('rack_acabado', 'eq', '')
         .gte('created_at', vinteQuatroHorasAtras)
