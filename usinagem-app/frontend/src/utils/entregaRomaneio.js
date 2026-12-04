@@ -1,6 +1,9 @@
 const normalizar = valor => String(valor ?? '').trim().toUpperCase().replace(/\s+/g, ' ')
 const diaEmMs = 86400000
 
+export const sequenciaEntrega = item => [item.pedido_seq, item.ordem_trabalho, item.ordemTrabalho]
+  .map(valor => String(valor ?? '').trim()).find(Boolean) || ''
+
 export function normalizarDataEntrega(valor) {
   const data = String(valor ?? '').trim()
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return ''
@@ -30,7 +33,7 @@ export function vincularDatasEntrega(itens, pedidos) {
   }
 
   return itens.map(item => {
-    const candidatos = (porSequencia.get(normalizar(item.pedido_seq)) || []).filter(pedido =>
+    const candidatos = (porSequencia.get(normalizar(sequenciaEntrega(item))) || []).filter(pedido =>
       ['cliente', 'produto'].every(campo => {
         const valorItem = normalizar(item[campo])
         const valorPedido = normalizar(pedido[campo])
@@ -40,4 +43,33 @@ export function vincularDatasEntrega(itens, pedidos) {
     const datas = new Set(candidatos.map(pedido => normalizarDataEntrega(pedido.dt_fatura)))
     return { ...item, data_entrega: datas.size === 1 ? [...datas][0] : '' }
   })
+}
+
+export function entregasDoPalete(itens) {
+  const entregas = new Map()
+  for (const item of itens) {
+    const pedido = sequenciaEntrega(item)
+    const data = normalizarDataEntrega(item.data_entrega)
+    entregas.set(JSON.stringify([pedido, data]), { pedido, data })
+  }
+  return [...entregas.values()].sort((a, b) => (a.data || '9999-99-99').localeCompare(b.data || '9999-99-99'))
+}
+
+export function ordenarRacksPorEntrega(racks, { de = '', ate = '', ordem = 'entrega' } = {}) {
+  if (de && ate && de > ate) return []
+  const candidatos = racks.map(rack => {
+    const datas = (rack.entregas || []).map(entrega => entrega.data).filter(Boolean)
+    const data = datas.filter(data => (!de || data >= de) && (!ate || data <= ate)).sort()[0] || ''
+    const primeiro = rack.apontamentos[0]
+    return { rack, data, producao: Date.parse(primeiro?.inicio || primeiro?.created_at) || 0 }
+  })
+
+  return candidatos
+    .filter(({ data }) => (!de && !ate) || data)
+    .sort((a, b) => (
+      (ordem === 'entrega' ? (a.data || '9999-99-99').localeCompare(b.data || '9999-99-99') : 0)
+      || b.producao - a.producao
+      || a.rack.rack.localeCompare(b.rack.rack, 'pt-BR', { numeric: true })
+    ))
+    .map(({ rack }) => rack)
 }

@@ -11,7 +11,8 @@ import CorrecaoApontamentoModal from '../components/CorrecaoApontamentoModal'
 import { useAuth } from '../contexts/AuthContext'
 import { isAdmin } from '../utils/auth'
 import { criarBuscaPesoLinear, dadosPesoApontamento, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../utils/pesoExpedicao'
-import { celulaExcelDataEntrega, vincularDatasEntrega } from '../utils/entregaRomaneio'
+import CarteiraClienteExpedicao from '../components/CarteiraClienteExpedicao'
+import { celulaExcelDataEntrega, entregasDoPalete, formatarDataEntrega, ordenarRacksPorEntrega, sequenciaEntrega, vincularDatasEntrega } from '../utils/entregaRomaneio'
 import * as XLSX from 'xlsx'
 
 const normalizarUnidadeQuantidade = (valor) => {
@@ -29,6 +30,26 @@ const normalizarCodigoProduto = (valor) => String(valor || '')
   .replace(/O/g, '0')
 
 const normalizarBuscaPalete = (valor) => String(valor || '').trim().toUpperCase().replace(/[\s-]+/g, '')
+
+async function consultarDatasEntrega(itens) {
+  const sequencias = [...new Set(itens.map(sequenciaEntrega).filter(Boolean))]
+  const pedidos = []
+  const tamanhoLote = 50
+  let consultaIncompleta = false
+  for (let inicio = 0; inicio < sequencias.length; inicio += tamanhoLote) {
+    const { data, error } = await supabase
+      .from('pedidos')
+      .select('pedido_seq,cliente,produto,dt_fatura')
+      .in('pedido_seq', sequencias.slice(inicio, inicio + tamanhoLote))
+    if (error) {
+      console.error('Erro ao consultar datas de entrega:', error)
+      consultaIncompleta = true
+    } else {
+      pedidos.push(...(data || []))
+    }
+  }
+  return { itens: vincularDatasEntrega(itens, pedidos), consultaIncompleta }
+}
 
 const formatadorPeso = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 
@@ -87,6 +108,11 @@ export default function Expedicao() {
   const [conferenciaModalAberto, setConferenciaModalAberto] = useState(false)
   const [impressaoModalAberto, setImpressaoModalAberto] = useState(false)
   const [detalhesModalAberto, setDetalhesModalAberto] = useState(false)
+  const [clienteCarteira, setClienteCarteira] = useState('')
+  const [entregasModal, setEntregasModal] = useState({ porRack: new Map(), status: 'carregando' })
+  const [entregaDeModal, setEntregaDeModal] = useState('')
+  const [entregaAteModal, setEntregaAteModal] = useState('')
+  const [ordemRacksModal, setOrdemRacksModal] = useState('entrega')
   const [romaneioSelecionado, setRomaneioSelecionado] = useState(null)
   const [racksParaRomaneio, setRacksParaRomaneio] = useState([])
   const [itensRomaneioSelecionado, setItensRomaneioSelecionado] = useState([])
@@ -640,22 +666,7 @@ export default function Expedicao() {
   }
 
   const carregarDatasEntrega = async (itens) => {
-    const sequencias = [...new Set(itens.map(item => String(item.pedido_seq ?? '').trim()).filter(Boolean))]
-    const pedidos = []
-    const tamanhoLote = 50
-    let consultaIncompleta = false
-    for (let inicio = 0; inicio < sequencias.length; inicio += tamanhoLote) {
-      const { data, error } = await supabaseService.supabase
-        .from('pedidos')
-        .select('pedido_seq,cliente,produto,dt_fatura')
-        .in('pedido_seq', sequencias.slice(inicio, inicio + tamanhoLote))
-      if (error) {
-        console.error('Erro ao consultar datas de entrega:', error)
-        consultaIncompleta = true
-      } else {
-        pedidos.push(...(data || []))
-      }
-    }
+    const { itens: itensComEntrega, consultaIncompleta } = await consultarDatasEntrega(itens)
     if (consultaIncompleta) {
       await avisarOperacao({
         tipo: 'warning',
@@ -663,7 +674,7 @@ export default function Expedicao() {
         mensagem: 'Não foi possível consultar todas as datas. O romaneio será gerado com as datas disponíveis.',
       })
     }
-    return vincularDatasEntrega(itens, pedidos)
+    return itensComEntrega
   }
 
   const abrirImpressao = async (romaneio) => {
@@ -689,19 +700,69 @@ export default function Expedicao() {
     setClienteSelecionadoDetalhes(clienteGroup)
     setRacksModalSelecionados([])
     setFiltroRacksModal('')
+    setEntregaDeModal('')
+    setEntregaAteModal('')
+    setOrdemRacksModal('entrega')
+    setEntregasModal({ porRack: new Map(), status: 'carregando' })
     setDetalhesModalAberto(true)
   }
 
+  useEffect(() => {
+    if (!detalhesModalAberto || !clienteSelecionadoDetalhes) return
+    let ativo = true
+    const carregar = async () => {
+      const racks = clienteSelecionadoDetalhes.racks
+      const itensDosRacks = racks.flatMap(rack => rack.apontamentos.map(item => ({ ...item, rackModal: rack.rack })))
+      try {
+        const { itens, consultaIncompleta } = await consultarDatasEntrega(itensDosRacks)
+        if (!ativo) return
+        const agrupados = new Map()
+        for (const item of itens) {
+          if (!agrupados.has(item.rackModal)) agrupados.set(item.rackModal, [])
+          agrupados.get(item.rackModal).push(item)
+        }
+        const porRack = new Map([...agrupados].map(([rack, registros]) => [rack, entregasDoPalete(registros)]))
+        setEntregasModal({ porRack, status: consultaIncompleta ? 'parcial' : 'pronto' })
+      } catch (error) {
+        console.error('Erro ao carregar entregas dos paletes:', error)
+        if (ativo) setEntregasModal({ porRack: new Map(), status: 'parcial' })
+      }
+    }
+    carregar()
+    return () => { ativo = false }
+  }, [detalhesModalAberto, clienteSelecionadoDetalhes])
+
   const racksFiltradosModal = useMemo(() => {
-    const termo = filtroRacksModal.trim().toUpperCase()
+    if (!clienteSelecionadoDetalhes) return []
+
+    const termo = String(filtroRacksModal || '').trim().toLocaleUpperCase('pt-BR')
     const termoRack = normalizarBuscaPalete(termo)
-    return (clienteSelecionadoDetalhes?.racks || [])
+    const racksEncontrados = clienteSelecionadoDetalhes.racks
       .filter(rack => Number(rack.totalPecas) > 0)
-      .filter(rack => !termo ||
-        (termoRack && normalizarBuscaPalete(rack.rack).includes(termoRack)) ||
-        [...rack.produtos, ...rack.pedidos].some(valor => String(valor || '').toUpperCase().includes(termo)))
-      .sort((a, b) => new Date(b.apontamentos[0]?.created_at || '') - new Date(a.apontamentos[0]?.created_at || ''))
-  }, [clienteSelecionadoDetalhes, filtroRacksModal])
+      .filter((rack) => {
+        if (!termo) return true
+        if (termoRack && normalizarBuscaPalete(rack.rack).includes(termoRack)) {
+          return true
+        }
+        const valoresPesquisa = [
+          rack.rack,
+          ...Array.from(rack.produtos || []),
+          ...Array.from(rack.pedidos || []),
+        ]
+        return valoresPesquisa.some(valor =>
+          String(valor || '').toLocaleUpperCase('pt-BR').includes(termo)
+        )
+      })
+      .map(rack => ({ ...rack, entregas: entregasModal.porRack.get(rack.rack) || [] }))
+    return ordenarRacksPorEntrega(racksEncontrados, {
+      de: entregaDeModal, ate: entregaAteModal, ordem: ordemRacksModal,
+    })
+  }, [clienteSelecionadoDetalhes, filtroRacksModal, entregasModal, entregaDeModal, entregaAteModal, ordemRacksModal])
+
+  const todosRacksVisiveisSelecionados = racksFiltradosModal.length > 0 &&
+    racksFiltradosModal.every(rack => racksModalSelecionados.some(item => item.rack === rack.rack))
+  const racksVisiveisModal = new Set(racksFiltradosModal.map(rack => rack.rack))
+  const selecionadosForaDoFiltro = racksModalSelecionados.filter(rack => !racksVisiveisModal.has(rack.rack)).length
 
   const selecionarRacksVisiveis = (selecionar) => {
     const visiveis = new Set(racksFiltradosModal.map(rack => rack.rack))
@@ -713,6 +774,8 @@ export default function Expedicao() {
   }
 
   const mensagemBuscaPalete = () => {
+    if (entregaDeModal && entregaAteModal && entregaDeModal > entregaAteModal) return 'A data inicial deve ser anterior ou igual à final.'
+    if (entregaDeModal || entregaAteModal) return 'Nenhum palete corresponde à busca e ao período de entrega.'
     const busca = normalizarBuscaPalete(filtroRacksModal)
     if (!/^(?:USI)?\d+$/.test(busca)) return 'Nenhum palete encontrado na lista para este filtro.'
     const chave = busca.startsWith('USI') ? busca : `USI${busca}`
@@ -1612,13 +1675,17 @@ export default function Expedicao() {
                         <td className="px-4 py-4 text-right text-sm font-semibold text-gray-800">
                           <PesoEstimado resumo={resumirPesos(cg.racks.flatMap(rack => rack.pesos))} />
                         </td>
-                        <td className="px-6 py-4">
-                          <button
-                            onClick={() => abrirDetalhesCliente(cg)}
-                            className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 font-medium"
-                          >
-                            Ver Racks
-                          </button>
+<td className="px-6 py-4">
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => abrirDetalhesCliente(cg)}
+                              className="whitespace-nowrap rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
+                              Ver Racks
+                            </button>
+                            <button type="button" onClick={() => setClienteCarteira(cg.cliente)}
+                              className="rounded border border-blue-200 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50">
+                              Carteira
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2475,73 +2542,130 @@ export default function Expedicao() {
         />
       )}
 
+      {clienteCarteira && (
+        <CarteiraClienteExpedicao key={clienteCarteira} cliente={clienteCarteira} onClose={() => setClienteCarteira('')} />
+      )}
+
       {/* Modal Racks do Cliente */}
       {detalhesModalAberto && clienteSelecionadoDetalhes && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-5xl w-full max-h-[90vh] flex flex-col">
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-racks-acabados"
+            onKeyDown={e => { if (e.key === 'Escape') setDetalhesModalAberto(false) }}
+            className="bg-white rounded-lg shadow-xl max-w-[90rem] w-full max-h-[94vh] overflow-hidden flex flex-col">
             {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 border-b">
               <div>
-                <h2 className="text-xl font-bold text-gray-800">Racks Acabados — {clienteSelecionadoDetalhes.cliente}</h2>
+                <h2 id="titulo-racks-acabados" className="text-lg sm:text-xl font-bold text-gray-800">Racks Acabados — {clienteSelecionadoDetalhes.cliente}</h2>
                 <p className="text-sm text-gray-500 mt-1">
                   {clienteSelecionadoDetalhes.racks.length} rack(s) • {clienteSelecionadoDetalhes.totalPecas.toLocaleString('pt-BR')} peças
                 </p>
               </div>
-              <button onClick={() => setDetalhesModalAberto(false)} className="text-gray-400 hover:text-gray-600">
+              <button type="button" aria-label="Fechar racks acabados" onClick={() => setDetalhesModalAberto(false)} className="p-2 text-gray-500 hover:text-gray-700">
                 <FaTimes className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Barra de seleção */}
-            <div className="px-6 py-3 bg-gray-50 border-b space-y-3">
-              <label htmlFor="busca-palete-acabado" className="block text-sm font-medium text-gray-700">Buscar palete</label>
-              <div className="relative">
+            {/* Filtro e barra de seleção */}
+            <div className="px-4 py-3 sm:px-6 bg-gray-50 border-b space-y-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(14rem,1fr)_auto_auto_auto]">
+              <div className="col-span-2 md:col-span-1">
+                <label htmlFor="busca-palete-acabado" className="mb-1 block text-xs font-medium text-gray-700">Buscar palete</label>
+                <div className="relative">
                 <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
-                  id="busca-palete-acabado"
                   type="search"
-                  className="w-full border border-gray-300 rounded-lg py-2 pl-10 pr-3 text-sm"
-                  placeholder="Ex.: USI-2609 ou 2609. Também busca por produto ou pedido."
+                  id="busca-palete-acabado"
                   value={filtroRacksModal}
                   onChange={(e) => setFiltroRacksModal(e.target.value)}
+                  placeholder="Palete, produto ou pedido"
+                  className="h-9 w-full rounded-lg border border-gray-300 bg-white pl-10 pr-8 text-sm text-gray-800"
+                  autoFocus
                 />
+                {filtroRacksModal && (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroRacksModal('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                    title="Limpar busca"
+                    aria-label="Limpar busca"
+                  >
+                    <FaTimes />
+                  </button>
+                )}
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={racksFiltradosModal.length > 0 && racksFiltradosModal.every(rack =>
-                    racksModalSelecionados.some(selecionado => selecionado.rack === rack.rack))}
-                  disabled={!racksFiltradosModal.length}
-                  onChange={(e) => selecionarRacksVisiveis(e.target.checked)}
-                  className="w-4 h-4"
-                />
-                <span className="text-sm font-medium text-gray-700">Selecionar resultados</span>
+              <label className="min-w-0 text-xs font-medium text-gray-700">Entrega de
+                <input type="date" value={entregaDeModal} disabled={entregasModal.status === 'carregando'}
+                  onChange={e => setEntregaDeModal(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm" />
               </label>
-              <span className="text-sm text-gray-500">{racksFiltradosModal.length} resultado(s)</span>
-              {racksModalSelecionados.length > 0 && (
-                <span className="text-sm text-blue-600 font-medium">
-                  {racksModalSelecionados.length} rack(s) selecionado(s) — {racksModalSelecionados.reduce((s, r) => s + r.totalPecas, 0).toLocaleString('pt-BR')} PC
-                </span>
+              <label className="min-w-0 text-xs font-medium text-gray-700">Entrega até
+                <input type="date" value={entregaAteModal} disabled={entregasModal.status === 'carregando'}
+                  onChange={e => setEntregaAteModal(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm" />
+              </label>
+              <label className="col-span-2 min-w-0 text-xs font-medium text-gray-700 md:col-span-1">Ordenar por
+                <select value={ordemRacksModal} onChange={e => setOrdemRacksModal(e.target.value)}
+                  className="mt-1 block h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm">
+                  <option value="entrega">Entrega mais próxima</option>
+                  <option value="producao">Produção mais recente</option>
+                </select>
+              </label>
+              </div>
+              {entregasModal.status !== 'pronto' && (
+                <p role="status" className={`text-xs ${entregasModal.status === 'parcial' ? 'text-amber-800' : 'text-gray-500'}`}>
+                  {entregasModal.status === 'carregando' ? 'Consultando datas de entrega…' : 'Parte das datas não pôde ser consultada. Sem data não significa sem prazo.'}
+                </p>
               )}
+              {(entregaDeModal || entregaAteModal) && (
+                <p className="text-xs text-gray-600">
+                  O filtro inclui paletes com pelo menos um pedido no período. A seleção inclui o palete inteiro.{' '}
+                  <button type="button" onClick={() => { setEntregaDeModal(''); setEntregaAteModal('') }}
+                    className="font-semibold text-blue-700 hover:underline">Limpar período</button>
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label className={`flex items-center gap-2 select-none ${racksFiltradosModal.length ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
+                  <input
+                    type="checkbox"
+                    checked={todosRacksVisiveisSelecionados}
+                    disabled={racksFiltradosModal.length === 0}
+                    onChange={(e) => selecionarRacksVisiveis(e.target.checked)}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-sm font-medium text-gray-700">Selecionar resultados</span>
+                </label>
+                <span className="text-sm text-gray-500">
+                  {racksFiltradosModal.length} de {clienteSelecionadoDetalhes.racks.length} rack(s)
+                </span>
+                {racksModalSelecionados.length > 0 && (
+                  <span className="text-sm text-blue-600 font-medium">
+                    {racksModalSelecionados.length} selecionado(s) — {racksModalSelecionados.reduce((s, r) => s + r.totalPecas, 0).toLocaleString('pt-BR')} PC
+                    {selecionadosForaDoFiltro > 0 && <span className="ml-2 text-amber-800">({selecionadosForaDoFiltro} fora do filtro)</span>}
+                  </span>
+                )}
+                {racksModalSelecionados.length > 0 && (
+                  <button type="button" onClick={() => setRacksModalSelecionados([])}
+                    className="text-xs font-semibold text-blue-700 hover:underline">Limpar seleção</button>
+                )}
               </div>
             </div>
 
             {/* Tabela de racks */}
-            <div className="overflow-y-auto flex-1">
-              <table className="w-full">
-                <thead className="bg-gray-100 border-b sticky top-0">
+            <div className="min-h-0 overflow-auto flex-1">
+              <table className="w-full min-w-[68rem] [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
+                <thead className="bg-gray-100 border-b sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-3 w-10"></th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Rack Acabado</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Produto(s)</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Pedido</th>
+                    <th scope="col" className="min-w-32 text-left text-sm font-medium text-gray-700">Entrega</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Comp. Acabado</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Peças</th>
+                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantidade</th>
                     <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Amarrados</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Operador</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Data</th>
+                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Produção</th>
+
                   </tr>
                 </thead>
                 <tbody>
@@ -2550,7 +2674,7 @@ export default function Expedicao() {
                     const primeiroAp = rack.apontamentos[0] || {}
                     return (
                       <tr
-                          key={rack.rack}
+                        key={rack.rack}
                         onClick={() => toggleRackModal(rack)}
                         className={`border-b cursor-pointer transition-colors ${
                           selecionado ? 'bg-blue-50 hover:bg-blue-100' : 'hover:bg-gray-50'
@@ -2563,6 +2687,7 @@ export default function Expedicao() {
                             onChange={() => toggleRackModal(rack)}
                             onClick={(e) => e.stopPropagation()}
                             className="w-4 h-4"
+                            aria-label={`Selecionar ${rack.rack}`}
                           />
                         </td>
                         <td className="px-4 py-3 font-semibold text-gray-800">{rack.rack}</td>
@@ -2571,6 +2696,20 @@ export default function Expedicao() {
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-700">
                           {rack.pedidos.size ? Array.from(rack.pedidos).join(', ') : '-'}
+                        </td>
+                        <td className="text-sm">
+                          {rack.entregas.length ? (
+                            <ul className="space-y-1">
+                              {rack.entregas.map(({ pedido, data }) => (
+                                <li key={JSON.stringify([pedido, data])} className="whitespace-nowrap">
+                                  <span className={data ? 'font-semibold tabular-nums text-blue-800' : 'text-gray-500'}>
+                                    {data ? formatarDataEntrega(data) : 'Sem data'}
+                                  </span>
+                                  {rack.entregas.length > 1 && pedido && <span className="ml-1 text-xs text-gray-600">({pedido})</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : <span className="whitespace-nowrap text-gray-500">{entregasModal.status === 'carregando' ? 'Consultando…' : 'Sem data'}</span>}
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-700">
                           {rack.comprimentos && rack.comprimentos.size ? Array.from(rack.comprimentos).join(', ') : '-'}
@@ -2583,6 +2722,7 @@ export default function Expedicao() {
                           {(() => {
                             const produto = Array.from(rack.produtos)[0] || ''
                             const comp = rack.comprimentos && rack.comprimentos.size ? Array.from(rack.comprimentos)[0] : ''
+
                             const info = getAmarradosInfo(produto, comp, rack.totalPecas)
                             if (!info) return <span className="text-gray-400">-</span>
                             return (
@@ -2596,22 +2736,24 @@ export default function Expedicao() {
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-600">{primeiroAp.operador || '-'}</td>
                         <td className="px-4 py-3 text-sm text-gray-600">
-                          {primeiroAp.created_at ? new Date(primeiroAp.created_at).toLocaleDateString('pt-BR') : '-'}
+                          {primeiroAp.inicio || primeiroAp.created_at ? new Date(primeiroAp.inicio || primeiroAp.created_at).toLocaleDateString('pt-BR') : '-'}
                         </td>
                       </tr>
                     )
                   })}
-                  {!racksFiltradosModal.length && (
-                    <tr><td colSpan="10" className="p-6 text-center text-gray-600">
-                      <span role="status">{mensagemBuscaPalete()}</span>
-                    </td></tr>
+                  {racksFiltradosModal.length === 0 && (
+                    <tr>
+                      <td colSpan="11" className="px-6 py-10 text-center text-gray-500">
+                        <span role="status">{mensagemBuscaPalete()}</span>
+                      </td>
+                    </tr>
                   )}
                 </tbody>
               </table>
             </div>
 
             {/* Footer */}
-            <div className="flex gap-4 p-6 border-t bg-gray-50">
+            <div className="flex flex-wrap gap-2 px-4 py-3 sm:px-6 border-t bg-gray-50">
               <button
                 onClick={() => setDetalhesModalAberto(false)}
                 className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100"
