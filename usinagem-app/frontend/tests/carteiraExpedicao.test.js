@@ -1,12 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { montarCarteiraCliente } from '../src/utils/carteiraExpedicao.js'
+import * as XLSX from 'xlsx'
+import { filtrarCarteira, linhasExcelCarteira, montarCarteiraCliente } from '../src/utils/carteiraExpedicao.js'
 import { entregasDoPalete, ordenarRacksPorEntrega, vincularDatasEntrega } from '../src/utils/entregaRomaneio.js'
 
 const pedido = { id: '1', pedido_seq: '100/10', cliente: 'PLP PRODUTOS', produto: 'TR0073', unidade: 'PC', qtd_pedido: '100', saldo_a_prod: 70, dt_fatura: '2026-12-04' }
 const apontamento = { cliente: pedido.cliente, ordem_trabalho: pedido.pedido_seq, produto: pedido.produto }
 
-test('carteira usa producao liquida, ignora embalagem e separa saldo do ERP', () => {
+test('exporta a carteira com datas e quantidades reais, sem saldo ERP', () => {
+  const [item] = montarCarteiraCliente([{ ...pedido, pedido_cliente: '00123' }], [
+    { ...apontamento, quantidade_liquida: 40 },
+  ])
+  const linhas = linhasExcelCarteira(pedido.cliente, [item])
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(linhas), 'Carteira')
+  const ws = XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })).Sheets.Carteira
+  assert.equal(ws.C2.v, '00123')
+  assert.equal(ws.E2.w, '04/12/2026')
+  assert.equal(ws.F2.t, 'n')
+  assert.equal(ws.G2.v, 40)
+  assert.equal(ws.H2.v, 60)
+  assert.equal(ws.J2.v, 'Produção parcial')
+  assert.ok(!linhas[0].includes('Saldo ERP'))
+})
+
+test('recorta entregas por ano ou intervalo e combina com a busca', () => {
+  const itens = [
+    { pedido_seq: '10/10', produto: 'PERFIL A', dataEntrega: '2026-01-01' },
+    { pedido_seq: '10/20', produto: 'PERFIL B', dataEntrega: '2026-12-31' },
+    { pedido_seq: '11/10', produto: 'PERFIL B', dataEntrega: '2027-01-01' },
+    { pedido_seq: '12/10', produto: 'PERFIL B', dataEntrega: '' },
+  ]
+  assert.deepEqual(filtrarCarteira(itens, { de: '2026-01-01', ate: '2026-12-31' }), itens.slice(0, 2))
+  assert.deepEqual(filtrarCarteira(itens, { ate: '2026-12-31', busca: 'perfil b' }), [itens[1]])
+  assert.deepEqual(filtrarCarteira(itens), itens)
+  assert.deepEqual(filtrarCarteira(itens, { de: '2027-01-01', ate: '2026-12-31' }), [])
+})
+
+test('carteira usa producao liquida, ignora embalagem e nao usa saldo do ERP', () => {
   const [item] = montarCarteiraCliente([pedido], [
     { ...apontamento, quantidade_liquida: 40, quantidade: 60 },
     { ...apontamento, quantidade_liquida: 40, exp_unidade: 'embalagem' },
@@ -15,7 +46,7 @@ test('carteira usa producao liquida, ignora embalagem e separa saldo do ERP', ()
   ])
   assert.equal(item.produzido, 40)
   assert.equal(item.pendente, 60)
-  assert.equal(item.pendenteERP, 70)
+  assert.equal(Object.hasOwn(item, 'pendenteERP'), false)
   assert.equal(item.situacao, 'parcial')
 })
 

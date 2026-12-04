@@ -1642,7 +1642,7 @@ export default function Expedicao() {
                   <p className="text-sm mt-1">Ajuste os filtros de data ou cliente</p>
                 </div>
               ) : (
-                <table className="w-full">
+                <table className="w-full min-w-[64rem] [&_th]:px-4 [&_td]:px-4 [&_td]:py-3">
                   <thead className="bg-gray-100 border-b">
                     <tr>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Cliente</th>
@@ -1651,7 +1651,7 @@ export default function Expedicao() {
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Pedidos</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Total Peças</th>
                       <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
-                      <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Ações</th>
+                      <th scope="col" className="w-[15rem] px-6 py-3 text-left text-sm font-medium text-gray-700">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1661,7 +1661,7 @@ export default function Expedicao() {
                           <span className="font-semibold text-blue-700">{cg.cliente}</span>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                          <span className="inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums bg-blue-100 text-blue-800">
                             {cg.racks.length} rack{cg.racks.length !== 1 ? 's' : ''}
                           </span>
                         </td>
@@ -1671,19 +1671,21 @@ export default function Expedicao() {
                         <td className="px-6 py-4 text-sm text-gray-600">
                           {cg.pedidos.size ? Array.from(cg.pedidos).slice(0, 2).join(', ') + (cg.pedidos.size > 2 ? ` +${cg.pedidos.size - 2}` : '') : '-'}
                         </td>
-                        <td className="px-6 py-4 font-bold text-gray-800">{cg.totalPecas.toLocaleString('pt-BR')} PC</td>
+                        <td className="whitespace-nowrap px-6 py-4 font-bold tabular-nums text-gray-800">{cg.totalPecas.toLocaleString('pt-BR')} PC</td>
                         <td className="px-4 py-4 text-right text-sm font-semibold text-gray-800">
                           <PesoEstimado resumo={resumirPesos(cg.racks.flatMap(rack => rack.pesos))} />
                         </td>
 <td className="px-6 py-4">
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
                             <button type="button" onClick={() => abrirDetalhesCliente(cg)}
-                              className="whitespace-nowrap rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
-                              Ver Racks
+                              aria-label={`Ver racks de ${cg.cliente}`}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:outline-offset-2">
+                              <FaBox aria-hidden="true" /> Ver racks
                             </button>
                             <button type="button" onClick={() => setClienteCarteira(cg.cliente)}
-                              className="rounded border border-blue-200 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50">
-                              Carteira
+                              aria-label={`Abrir carteira de ${cg.cliente}`}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:outline-offset-2">
+                              <FaClipboardList aria-hidden="true" /> Carteira
                             </button>
                           </div>
                         </td>
