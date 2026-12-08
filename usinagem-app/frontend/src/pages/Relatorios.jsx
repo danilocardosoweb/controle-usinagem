@@ -9,6 +9,7 @@ import { buildFormularioIdentificacaoHtml, resolverDescricaoCodigoCliente, resol
 import DocumentVersionBadge from '../components/DocumentVersionBadge'
 import { DOCUMENT_VERSION_LABEL } from '../config/documentVersion'
 import { possuiQuantidadePositiva } from '../utils/itensRomaneio'
+import { carregarCamposProducaoExcel } from '../utils/camposProducaoExcel'
 import * as XLSX from 'xlsx'
 
 // Helpers (fora do componente) para evitar problemas de hoisting/TDZ
@@ -473,7 +474,7 @@ const Relatorios = () => {
   }
 
   // Construção das linhas para cada tipo de relatório
-  const buildRows = (tipo) => {
+  const buildRows = (tipo, camposProducao) => {
     const base = tipoBaseRelatorio(tipo)
     switch (base) {
       case 'folha_inspecao': {
@@ -562,6 +563,7 @@ const Relatorios = () => {
             Maquina: maqMap[String(a.maquina)] || a.maquina || '-',
             Operador: a.operador || '-',
             PedidoSeq: a.ordemTrabalho || a.ordem_trabalho || a.pedido_seq || '-',
+            ...camposProducao?.get(a),
             Produto: a.produto || a.codigoPerfil || '-',
             Ferramenta: extrairFerramenta(a.produto || a.codigoPerfil) || '-',
             Producao_Bruta: a.quantidade_bruta ?? a.quantidade ?? 0,
@@ -937,9 +939,22 @@ const Relatorios = () => {
     }
   }
 
-  const handleSubmit = (e) => {
+  const consultarCamposProducao = async () => {
+    const { porApontamento, consultaIncompleta } = await carregarCamposProducaoExcel(
+      supabaseService.supabase, apontamentosOrdenados
+    )
+    if (consultaIncompleta) {
+      alert('Não foi possível consultar todas as datas de entrega. O Excel será exportado com as datas disponíveis.')
+    }
+    return porApontamento
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    let rows = buildRows(filtros.tipoRelatorio)
+    const camposProducao = tipoBaseRelatorio(filtros.tipoRelatorio) === 'producao'
+      ? await consultarCamposProducao()
+      : undefined
+    let rows = buildRows(filtros.tipoRelatorio, camposProducao)
     
     // Aplicar modo compacto para rastreabilidade
     if (tipoBaseRelatorio(filtros.tipoRelatorio) === 'rastreabilidade' && filtros.modo === 'compacto') {
@@ -964,12 +979,13 @@ const Relatorios = () => {
   }
 
   // Função para gerar todos os relatórios em um único arquivo Excel
-  const handleGerarTodosRelatorios = () => {
+  const handleGerarTodosRelatorios = async () => {
     try {
       const timestamp = new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')
       const fileName = `Relatorios_Completos_${timestamp}`
       
       const sheetsData = []
+      const camposProducao = await consultarCamposProducao()
       
       // Mapeamento de nomes curtos para as abas
       const nomesCurtos = {
@@ -996,7 +1012,7 @@ const Relatorios = () => {
           const originalTipo = filtros.tipoRelatorio
           filtros.tipoRelatorio = tipo.id
           
-          let rows = buildRows(tipo.id)
+          let rows = buildRows(tipo.id, camposProducao)
           
           // Nome curto para a aba
           const nomeBase = nomesCurtos[tipo.id] || tipo.nome
