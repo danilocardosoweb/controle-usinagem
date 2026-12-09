@@ -10,6 +10,7 @@ import Estoque from './pages/Estoque'
 import ApontamentosParadas from './pages/ApontamentosParadas'
 import CarteiraEncomendas from './pages/CarteiraEncomendas'
 import Relatorios from './pages/Relatorios'
+import CarteiraClientesPage from './pages/CarteiraClientesPage'
 import PrevisaoTrabalho from './pages/PrevisaoTrabalho'
 import Configuracoes from './pages/Configuracoes'
 import Pedidos from './pages/Pedidos'
@@ -77,6 +78,7 @@ function App() {
         <Route path="estoque" element={<Estoque />} />
         <Route path="apontamentos-paradas" element={<ApontamentosParadas />} />
         <Route path="relatorios" element={<Relatorios />} />
+        <Route path="relatorios/carteira-clientes" element={<CarteiraClientesPage />} />
         <Route path="expedicao" element={<Expedicao />} />
         <Route path="previsao-trabalho" element={<PrevisaoTrabalho />} />
         {/** Rota removida: EXP - Usinagem desativada */}

@@ -304,7 +304,7 @@ class SupabaseService {
 
     try {
       // Para tabelas grandes, buscar todos os registros com paginação
-      const tabelasGrandes = ['lotes', 'ferramentas_cfg', 'expedicao_romaneio_itens', 'apontamentos']
+      const tabelasGrandes = ['lotes', 'ferramentas_cfg', 'expedicao_romaneio_itens', 'apontamentos', 'vw_apontamentos_saldos']
       if (tabelasGrandes.includes(tableName)) {
         let allData = [];
         let from = 0;
@@ -312,7 +312,7 @@ class SupabaseService {
         
         while (true) {
           let consulta = this.supabase.from(tableName).select('*');
-          if (tableName === 'ferramentas_cfg') consulta = consulta.order('id');
+            if (tableName === 'ferramentas_cfg' || tableName === 'vw_apontamentos_saldos') consulta = consulta.order('id');
           const { data, error } = await consulta.range(from, from + batchSize - 1);
 
           if (error) {

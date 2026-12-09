@@ -7,6 +7,7 @@ import { Line } from 'react-chartjs-2'
 import { useNavigate } from 'react-router-dom'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Tooltip } from 'chart.js'
 import * as XLSX from 'xlsx'
+import { formatarEntregaPedido } from '../utils/entregaRomaneio'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip)
 import { isVisualizador } from '../utils/auth'
@@ -492,7 +493,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     const nroOp = formData.nroOp || '-'
     const comprimento = formData.comprimentoAcabado ? `${String(formData.comprimentoAcabado).replace(/\D/g,'')} mm` : '-'
     const qtdPedido = formData.qtdPedido || '-'
-    const dtFatura = formData.dtFatura ? new Date(formData.dtFatura).toLocaleDateString('pt-BR') : '-'
+    const dtFatura = formatarEntregaPedido(formData.dtFatura) || '-'
     const dataHoje = new Date().toLocaleDateString('pt-BR')
     const horaHoje = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     const operador = formData.operador || '-'
@@ -6239,7 +6240,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               <input
                 type="text"
                 name="dtFatura"
-                value={formData.dtFatura ? new Date(formData.dtFatura).toLocaleDateString('pt-BR') : ''}
+                value={formatarEntregaPedido(formData.dtFatura)}
                 readOnly
                 className="input-field input-field-sm bg-gray-100"
               />
@@ -7068,7 +7069,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                       <td className="px-3 py-2 whitespace-nowrap">{o._generico ? '-' : extrairComprimentoPerfilLongo(o.perfilLongo || '')}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{o.cliente}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{o.pedidoCliente}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{o.dtFatura ? new Date(o.dtFatura).toLocaleDateString('pt-BR') : '-'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{formatarEntregaPedido(o.dtFatura) || '-'}</td>
                       {/* Qtd. Pedido */}
                       <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">
                         {o._generico ? (
