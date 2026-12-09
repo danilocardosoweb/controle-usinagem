@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { FaPrint, FaClock, FaChartLine, FaExclamationTriangle, FaCheckCircle, FaUsers, FaIndustry, FaTachometerAlt, FaCalendarAlt } from 'react-icons/fa'
 import { useSupabase } from '../hooks/useSupabase'
 import supabaseService from '../services/SupabaseService'
@@ -2134,6 +2135,10 @@ const Relatorios = () => {
               Checklist
             </div>
           </button>
+          <Link to="/relatorios/carteira-clientes" className="flex items-center gap-2 border-b-2 border-transparent px-1 py-2 text-sm font-medium text-gray-500 hover:border-gray-300 hover:text-gray-700">
+            <FaUsers aria-hidden="true" className="h-4 w-4" />
+            Carteira de Clientes
+          </Link>
         </nav>
       </div>
 

@@ -8,7 +8,7 @@ import logoTecnoSemFundo from '../assets/LogoTecnoRedeSocial-SemFundo.png'
 const secoes = [
   { id: 'producao', nome: 'Produção', icon: FaIndustry, rotas: ['/checklist-inicio-turno', '/apontamentos-usinagem', '/apontamentos-embalagem', '/apontamentos-paradas'] },
   { id: 'planejamento', nome: 'Planejamento', icon: FaTasks, rotas: ['/pedidos', '/previsao-trabalho', '/pcp'] },
-  { id: 'relatorios', nome: 'Relatórios', icon: FaChartBar, rotas: ['/dashboard', '/relatorios'] },
+  { id: 'relatorios', nome: 'Relatórios', icon: FaChartBar, rotas: ['/dashboard', '/relatorios', '/relatorios/carteira-clientes'] },
   { id: 'expedicao', nome: 'Expedição', icon: FaTruck, rotas: ['/estoque', '/expedicao', '/montagem-palete'] },
   { id: 'administracao', nome: 'Administração', icon: FaCog, rotas: ['/admin-maquinas', '/configuracoes'] },
 ]
@@ -27,7 +27,8 @@ const Sidebar = ({ isOpen, onToggle, onClose, isMobile }) => {
     { path: '/apontamentos-usinagem', name: 'Apontamentos de Usinagem', icon: <FaClipboardList />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/apontamentos-embalagem', name: 'Apontamentos de Embalagem', icon: <FaBoxOpen />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/apontamentos-paradas', name: 'Apontamentos de Paradas', icon: <FaTools />, roles: ['admin', 'supervisor', 'operador'] },
-    { path: '/relatorios', name: 'Gerar relatórios', icon: <FaChartBar />, roles: ['admin', 'supervisor', 'operador'] },
+    { path: '/relatorios', name: 'Gerar relatórios', icon: <FaChartBar />, roles: ['admin', 'supervisor', 'operador'], end: true },
+    { path: '/relatorios/carteira-clientes', name: 'Carteira de Clientes', icon: <FaClipboardList />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/estoque', name: 'Estoque', icon: <FaWarehouse />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/expedicao', name: 'Racks e romaneios', icon: <FaTruck />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/montagem-palete', name: 'Montagem do Palete', icon: <FaCubes />, roles: ['admin', 'supervisor', 'operador'], external: true },
@@ -90,7 +91,7 @@ const Sidebar = ({ isOpen, onToggle, onClose, isMobile }) => {
       )
     }
     return (
-      <NavLink key={item.path} to={item.path} onClick={handleLinkClick} title={title} aria-label={title}
+      <NavLink key={item.path} to={item.path} end={item.end} onClick={handleLinkClick} title={title} aria-label={title}
         className={({ isActive }) => `${base} ${!submenu ? 'font-semibold' : 'font-medium'}
           ${isActive ? 'bg-[#0d67b6] text-white' : item.destacado ? 'text-emerald-200 hover:bg-emerald-500/15' : 'text-blue-100 hover:bg-white/10'}`}>
         {conteudo}
