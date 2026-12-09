@@ -5,6 +5,7 @@ import supabaseService from '../services/SupabaseService'
 import PrintModal from '../components/PrintModal'
 import ModalEtiquetaPersonalizada from '../components/ModalEtiquetaPersonalizada'
 import RelatorioChecklist from '../components/RelatorioChecklist'
+import RelatorioCarteiraClientes from '../components/RelatorioCarteiraClientes'
 import { buildFormularioIdentificacaoHtml, resolverDescricaoCodigoCliente, resolverKit } from '../utils/formularioIdentificacao'
 import DocumentVersionBadge from '../components/DocumentVersionBadge'
 import { DOCUMENT_VERSION_LABEL } from '../config/documentVersion'
@@ -96,10 +97,10 @@ const Relatorios = () => {
   const [apontamentoSelecionado, setApontamentoSelecionado] = useState(null)
   const [impressoesEtiquetasPorApontamento, setImpressoesEtiquetasPorApontamento] = useState({})
   const [etiquetaPersonalizadaAberta, setEtiquetaPersonalizadaAberta] = useState(false)
-  const [abaAtiva, setAbaAtiva] = useState('producao') // 'producao' ou 'checklist'
+  const [abaAtiva, setAbaAtiva] = useState('producao')
   
   // Dados reais do IndexedDB
-  const { items: apontamentos } = useSupabase('apontamentos', { readTable: 'vw_apontamentos_saldos' })
+  const { items: apontamentos, loading: carregandoApontamentos, error: erroApontamentos, loadItems: recarregarApontamentos } = useSupabase('apontamentos', { readTable: 'vw_apontamentos_saldos' })
   const { items: romaneios, loading: carregandoRomaneios, error: erroRomaneios } = useSupabase('expedicao_romaneios')
   const { items: itensRomaneio, loading: carregandoItensRomaneio, error: erroItensRomaneio } = useSupabase('expedicao_romaneio_itens')
   const { items: sucateamentosPos } = useSupabase('apontamentos_sucata')
@@ -2504,14 +2505,14 @@ const Relatorios = () => {
           <h1 className="text-2xl font-bold text-gray-800">Relatórios</h1>
           <DocumentVersionBadge />
         </div>
-        <span className="text-sm text-gray-500">
+        {abaAtiva === 'producao' && <span className="text-sm text-gray-500">
           {filtros.dataInicio && `${new Date(filtros.dataInicio).toLocaleDateString('pt-BR')}`}
           {filtros.dataFim && ` até ${new Date(filtros.dataFim).toLocaleDateString('pt-BR')}`}
-        </span>
+        </span>}
       </div>
 
       {/* Cada família tem um único ponto de entrada; o checklist possui filtros próprios. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <nav className="contents">
           <button
             onClick={() => {
@@ -2549,12 +2550,25 @@ const Relatorios = () => {
             </div>
             <p className="mt-1 text-xs opacity-80">Histórico, conformidade, ocorrências e impressão</p>
           </button>
+          <button type="button" onClick={() => setAbaAtiva('carteira')}
+            className={`rounded-xl border p-4 text-left transition-colors ${abaAtiva === 'carteira'
+              ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-sm'
+              : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'}`}>
+            <div className="flex items-center gap-2">
+              <FaUsers className="h-4 w-4" />
+              <span className="font-bold">Carteira de Clientes</span>
+            </div>
+            <p className="mt-1 text-xs opacity-80">Pedidos, produção líquida, saldo e prazos de entrega</p>
+          </button>
         </nav>
       </div>
 
       {/* Conteúdo da Aba Ativa */}
       {abaAtiva === 'checklist' ? (
         <RelatorioChecklist />
+      ) : abaAtiva === 'carteira' ? (
+        <RelatorioCarteiraClientes apontamentos={apontamentos} carregandoApontamentos={carregandoApontamentos}
+          erroApontamentos={erroApontamentos} recarregarApontamentos={recarregarApontamentos} />
       ) : (
         <>
       {tipoBaseRelatorio(filtros.tipoRelatorio) === 'sucata_refugo' ? (
