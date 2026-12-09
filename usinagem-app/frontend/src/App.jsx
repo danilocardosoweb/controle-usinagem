@@ -77,6 +77,7 @@ function App() {
         <Route path="estoque" element={<Estoque />} />
         <Route path="apontamentos-paradas" element={<ApontamentosParadas />} />
         <Route path="relatorios" element={<Relatorios />} />
+        <Route path="relatorios/carteira-clientes" element={<Relatorios carteiraDireta />} />
         <Route path="expedicao" element={<Expedicao />} />
         <Route path="previsao-trabalho" element={<PrevisaoTrabalho />} />
         {/** Rota removida: EXP - Usinagem desativada */}

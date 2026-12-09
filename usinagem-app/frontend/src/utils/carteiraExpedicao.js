@@ -38,7 +38,7 @@ const unidade = valor => {
   return ''
 }
 
-export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = false } = {}) {
+export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = false, estimarUnidadesLegadas = false } = {}) {
   const producoes = new Map()
   const repeticoes = new Map()
   for (const pedido of pedidos) {
@@ -65,8 +65,10 @@ export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = f
     const repetido = repeticoes.get(id) > 1
     const temMedidas = unidadePedido && solicitado > 0 && (unidadePedido !== 'PC' || Number.isInteger(solicitado)) &&
       sequenciaEntrega(pedido) && textoCarteira(pedido.produto) && !repetido && (!exigirUnidade || textoCarteira(pedido.cliente))
+    const estimavel = item => estimarUnidadesLegadas && !textoCarteira(item.unidade) &&
+      (unidadePedido === 'KG' || (unidadePedido === 'PC' && Number.isInteger(item.qtd)))
     const compativeis = temMedidas ? registros.filter(item =>
-      ((!exigirUnidade && !textoCarteira(item.unidade)) || unidade(item.unidade) === unidadePedido) &&
+      ((!exigirUnidade && !textoCarteira(item.unidade)) || unidade(item.unidade) === unidadePedido || estimavel(item)) &&
       (unidadePedido !== 'PC' || Number.isInteger(item.qtd))
     ) : []
     const produzidos = compativeis.reduce((total, item) => total + mil(item.qtd), 0)
@@ -77,6 +79,7 @@ export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = f
       ...pedido, unidade: unidadePedido, solicitado,
       dataEntrega: normalizarDataEntrega(pedido.dt_fatura),
       produzido: temMedidas ? produzidos / 1000 : null, pendente, situacao,
+      producaoEstimada: pendente !== null && compativeis.some(estimavel),
       motivo: repetido ? 'Mesmo pedido e produto repetidos no cadastro' : divergente ? 'Apontamento com quantidade ou unidade ausente/incompatível' : !temMedidas ? 'Confira o pedido, o produto e a quantidade/unidade cadastrada' : '',
     }
   }).sort((a, b) => (a.dataEntrega || '9999-99-99').localeCompare(b.dataEntrega || '9999-99-99')

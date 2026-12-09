@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as XLSX from 'xlsx'
-import { celulaExcelDataEntrega, formatarDataEntrega, vincularDatasEntrega } from '../src/utils/entregaRomaneio.js'
+import { celulaExcelDataEntrega, formatarDataEntrega, formatarEntregaPedido, vincularDatasEntrega } from '../src/utils/entregaRomaneio.js'
 
 test('usa a data da sequencia e nao copia datas de outro cliente ou produto', () => {
   const item = { pedido_seq: '87951/50', cliente: 'PLP PRODUTOS', produto: 'TR0073' }
@@ -27,4 +27,6 @@ test('grava datas reais no Excel e preserva o dia civil sem converter pelo fuso'
   assert.equal(formatarDataEntrega('2026-12-01'), '01/12/2026')
   assert.equal(formatarDataEntrega('2026-02-30'), '')
   assert.equal(celulaExcelDataEntrega(null), '')
+  assert.equal(formatarEntregaPedido('2026-12-18'), '18/12/2026')
+  assert.equal(formatarEntregaPedido('18/12/2026'), '18/12/2026')
 })

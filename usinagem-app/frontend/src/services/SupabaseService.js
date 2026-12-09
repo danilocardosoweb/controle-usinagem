@@ -321,7 +321,7 @@ class SupabaseService {
       const readTableName = this.getReadTableName(tableName);
 
       // Para tabelas grandes, buscar todos os registros com paginação
-      const tabelasGrandes = ['lotes', 'expedicao_romaneio_itens', 'apontamentos', 'vw_apontamentos_saldos', 'vw_rack_saldos_detalhados']
+      const tabelasGrandes = ['lotes', 'ferramentas_cfg', 'expedicao_romaneio_itens', 'apontamentos', 'vw_apontamentos_saldos', 'vw_rack_saldos_detalhados']
       if (tabelasGrandes.includes(readTableName)) {
         let allData = [];
         let from = 0;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { FaPrint, FaClock, FaChartLine, FaExclamationTriangle, FaCheckCircle, FaUsers, FaIndustry, FaTachometerAlt, FaCalendarAlt, FaSkullCrossbones } from 'react-icons/fa'
 import { useSupabase } from '../hooks/useSupabase'
 import supabaseService from '../services/SupabaseService'
@@ -75,7 +76,8 @@ const get7BusinessDaysAgoDateInput = () => {
   return `${ano}-${mes}-${dia}`
 }
 
-const Relatorios = () => {
+const Relatorios = ({ carteiraDireta = false }) => {
+  const navigate = useNavigate()
   const [filtros, setFiltros] = useState(() => ({
     tipoRelatorio: 'producao',
     dataInicio: getTodayDateInput(),
@@ -97,7 +99,8 @@ const Relatorios = () => {
   const [apontamentoSelecionado, setApontamentoSelecionado] = useState(null)
   const [impressoesEtiquetasPorApontamento, setImpressoesEtiquetasPorApontamento] = useState({})
   const [etiquetaPersonalizadaAberta, setEtiquetaPersonalizadaAberta] = useState(false)
-  const [abaAtiva, setAbaAtiva] = useState('producao')
+  const [abaRelatorio, setAbaAtiva] = useState('producao')
+  const abaAtiva = carteiraDireta ? 'carteira' : abaRelatorio
   
   // Dados reais do IndexedDB
   const { items: apontamentos, loading: carregandoApontamentos, error: erroApontamentos, loadItems: recarregarApontamentos } = useSupabase('apontamentos', { readTable: 'vw_apontamentos_saldos' })
@@ -106,7 +109,7 @@ const Relatorios = () => {
   const { items: sucateamentosPos } = useSupabase('apontamentos_sucata')
   const { items: historicoRacks } = useSupabase('vw_rack_historico')
   const { items: paradasRaw } = useSupabase('apontamentos_parada')
-  const { items: ferramentasCfg } = useSupabase('ferramentas_cfg')
+  const { items: ferramentasCfg, loading: carregandoPesos, error: erroPesos } = useSupabase('ferramentas_cfg')
   const { items: maquinasCat } = useSupabase('maquinas')
   const { items: lotesDB } = useSupabase('lotes')
   const { items: inspecoesQualidade } = useSupabase('inspecoes_qualidade')
@@ -2517,6 +2520,7 @@ const Relatorios = () => {
           <button
             onClick={() => {
               setAbaAtiva('producao')
+              if (carteiraDireta) navigate('/relatorios')
               if (filtros.tipoRelatorio === 'checklist') {
                 setFiltros(prev => ({ ...prev, tipoRelatorio: 'producao' }))
               }
@@ -2536,6 +2540,7 @@ const Relatorios = () => {
           <button
             onClick={() => {
               setAbaAtiva('checklist')
+              if (carteiraDireta) navigate('/relatorios')
               setFiltros(prev => ({ ...prev, tipoRelatorio: 'checklist' }))
             }}
             className={`p-4 rounded-xl border text-left transition-colors ${
@@ -2550,7 +2555,7 @@ const Relatorios = () => {
             </div>
             <p className="mt-1 text-xs opacity-80">Histórico, conformidade, ocorrências e impressão</p>
           </button>
-          <button type="button" onClick={() => setAbaAtiva('carteira')}
+          <button type="button" onClick={() => { if (!carteiraDireta) navigate('/relatorios/carteira-clientes') }}
             className={`rounded-xl border p-4 text-left transition-colors ${abaAtiva === 'carteira'
               ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-sm'
               : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'}`}>
@@ -2568,7 +2573,8 @@ const Relatorios = () => {
         <RelatorioChecklist />
       ) : abaAtiva === 'carteira' ? (
         <RelatorioCarteiraClientes apontamentos={apontamentos} carregandoApontamentos={carregandoApontamentos}
-          erroApontamentos={erroApontamentos} recarregarApontamentos={recarregarApontamentos} />
+          erroApontamentos={erroApontamentos} recarregarApontamentos={recarregarApontamentos}
+          ferramentas={ferramentasCfg} carregandoPesos={carregandoPesos} erroPesos={erroPesos} />
       ) : (
         <>
       {tipoBaseRelatorio(filtros.tipoRelatorio) === 'sucata_refugo' ? (

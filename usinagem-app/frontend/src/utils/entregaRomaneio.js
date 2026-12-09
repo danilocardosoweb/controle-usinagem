@@ -15,6 +15,14 @@ export function formatarDataEntrega(valor) {
   return normalizarDataEntrega(valor).split('-').reverse().join('/')
 }
 
+export function formatarEntregaPedido(valor) {
+  const texto = String(valor ?? '').trim()
+  if (!texto || /^\d{4}-\d{2}-\d{2}$/.test(texto)) return formatarDataEntrega(texto)
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(texto)) return formatarDataEntrega(texto.split('/').reverse().join('-'))
+  const data = new Date(texto)
+  return Number.isFinite(+data) ? data.toLocaleDateString('pt-BR') : ''
+}
+
 export function celulaExcelDataEntrega(valor) {
   const data = normalizarDataEntrega(valor)
   if (!data || data < '1900-01-01') return ''
