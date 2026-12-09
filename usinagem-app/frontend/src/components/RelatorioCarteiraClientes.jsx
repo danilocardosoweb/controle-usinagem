@@ -5,13 +5,14 @@ import { supabase } from '../config/supabase'
 import { DOCUMENT_VERSION_LABEL } from '../config/documentVersion'
 import { filtrarCarteira, rotulosSituacaoCarteira, textoCarteira } from '../utils/carteiraExpedicao'
 import { formatarDataEntrega, sequenciaEntrega } from '../utils/entregaRomaneio'
-import { consultarPedidosCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira } from '../utils/relatorioCarteira'
+import { consultarPedidosCarteira, notaRitmoCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira } from '../utils/relatorioCarteira'
 
 const inicial = { cliente: '', busca: '', de: '', ate: '', situacao: '', prazo: '' }
 const tamanhoPagina = 50
 const input = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm'
 const qtd = n => n == null ? '-' : n.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
 const pct = n => n == null ? '-' : n.toLocaleString('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
+const ritmoFmt = n => n > 0 && n < 0.01 ? '< 0,01' : n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const prazos = ['Atrasado', 'Próximos 7 dias', 'No prazo', 'Sem saldo', 'Sem data', 'A confirmar']
 const coresSituacao = {
   completo: 'bg-emerald-100 text-emerald-800',
@@ -50,6 +51,10 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
     (!filtros.prazo || i.prazo === filtros.prazo)
   ), [carteira, filtros])
   const total = useMemo(() => resumirRelatorioCarteira(itens), [itens])
+  const previsao = Object.values(total.unidades).reduce((r, u) => ({
+    horas: r.horas + (u.horasProducao ?? 0), dias: r.dias + (u.diasProducao ?? 0),
+    comPrazo: r.comPrazo + u.itensComPrazo, comSaldo: r.comSaldo + u.itensComSaldo,
+  }), { horas: 0, dias: 0, comPrazo: 0, comSaldo: 0 })
   const paginas = Math.max(1, Math.ceil(itens.length / tamanhoPagina))
   const paginaAtual = Math.min(pagina, paginas - 1)
   const fatia = itens.slice(paginaAtual * tamanhoPagina, (paginaAtual + 1) * tamanhoPagina)
@@ -150,6 +155,16 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
               </div>
             ))}
           </dl>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-blue-900">Tempo estimado para produzir o saldo</h3>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                {previsao.comSaldo && !previsao.comPrazo ? 'Sem previsão' : `${ritmoFmt(previsao.horas)} h · ${ritmoFmt(previsao.dias)} dias eq.`}
+              </p>
+              <p className="mt-1 text-sm text-blue-900">{previsao.comPrazo} de {previsao.comSaldo} itens com saldo têm previsão{previsao.comPrazo < previsao.comSaldo ? ' · cobertura parcial' : ''}.</p>
+            </div>
+            <p className="max-w-md text-sm text-blue-900">Um dia equivale a 18h50. Soma do tempo por item, sem considerar fila, paralelismo ou pausas.</p>
+          </div>
           <div className="overflow-x-auto rounded-lg border bg-white">
             <table className="w-full whitespace-nowrap text-left text-sm">
               <caption className="px-3 py-2 text-left text-sm text-gray-700">
@@ -168,9 +183,33 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
           </div>
           <div className="overflow-x-auto rounded-lg border bg-white">
             <table className="w-full whitespace-nowrap text-left text-sm">
+              <caption className="px-3 py-2 text-left text-gray-700">
+                <strong>Ritmo e previsão de produção</strong>
+                <span className="block whitespace-normal text-xs">{notaRitmoCarteira}</span>
+              </caption>
+              <thead className="bg-gray-50"><tr>
+                {['Unidade', 'Média diária do recorte', 'Dias com produção', 'Previsão por item', 'Horas e dias equivalentes'].map(h => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {Object.entries(total.unidades).map(([u, n]) => <tr key={u} className="border-t tabular-nums">
+                  <th scope="row" className="px-3 py-2">{u}</th>
+                  <td className="px-3 py-2 font-semibold">{n.mediaProducaoDia == null ? 'Histórico insuficiente' : `${qtd(n.mediaProducaoDia)} ${u}/dia`}</td>
+                  <td className="px-3 py-2">{n.diasBaseRitmo}</td>
+                  <td className="px-3 py-2">{n.itensComPrazo} de {n.itensComSaldo} com saldo</td>
+                  <td className="px-3 py-2">
+                    {n.diasProducao == null ? 'Sem previsão' : `${ritmoFmt(n.horasProducao)} h · ${ritmoFmt(n.diasProducao)} d`}
+                    {n.itensComPrazo > 0 && n.itensComPrazo < n.itensComSaldo && <span className="ml-2 text-amber-800">Parcial</span>}
+                  </td>
+                </tr>)}
+                {!Object.keys(total.unidades).length && <tr><td colSpan={5} className="px-3 py-2 text-gray-600">Nenhum item conciliado para estimar.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="overflow-x-auto rounded-lg border bg-white">
+            <table className="w-full whitespace-nowrap text-left text-sm">
               <caption className="px-3 py-2 text-left font-semibold text-gray-800">Itens da carteira</caption>
               <thead className="bg-gray-50"><tr>
-                {['Cliente', 'Pedido / OP', 'Produto', 'Entrega', 'Pedido', 'Produzido', 'Saldo', 'Peso do saldo (kg)', 'Excedente', 'Atendimento', 'Situação', 'Prazo'].map(h =>
+                {['Cliente', 'Pedido / OP', 'Produto', 'Entrega', 'Pedido', 'Produzido', 'Saldo', 'Peso do saldo (kg)', 'Previsão de produção', 'Excedente', 'Atendimento', 'Situação', 'Prazo'].map(h =>
                   <th key={h} scope="col" className="px-3 py-2">{h}</th>)}
               </tr></thead>
               <tbody>
@@ -186,6 +225,13 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
                   <td className="px-3 py-2 font-semibold text-emerald-800">{qtd(i.situacao === 'revisar' ? null : i.produzido)}{i.producaoEstimada ? '*' : ''}</td>
                   <td className="px-3 py-2 font-semibold">{qtd(i.pendente)}</td>
                   <td className="px-3 py-2 tabular-nums">{qtd(i.pesoSaldoKg)}</td>
+                  <td className="px-3 py-2 tabular-nums">
+                    <strong className="text-blue-800">{i.pendente === 0 ? 'Sem saldo' : i.horasProducao == null ? 'Sem previsão' : `${ritmoFmt(i.horasProducao)} h · ${ritmoFmt(i.diasProducao)} d`}</strong>
+                    {i.mediaProducaoHora != null && <>
+                      <small className="block text-gray-600">{ritmoFmt(i.mediaProducaoHora)} {i.unidade}/h · {i.diasBaseRitmo} {i.diasBaseRitmo === 1 ? 'dia' : 'dias'} de base</small>
+                      <small className={`block ${i.ritmoReferencia ? 'text-amber-800' : 'text-gray-600'}`}>{i.fonteRitmo}{i.ritmoReferencia && !i.fonteRitmo.includes('referência') ? ' · estimativa' : ''}</small>
+                    </>}
+                  </td>
                   <td className="px-3 py-2">{qtd(i.excedente)}</td>
                   <td className="px-3 py-2">{pct(i.atendimento)}</td>
                   <td className="px-3 py-2">

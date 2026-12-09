@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as XLSX from 'xlsx'
 import { consultarPedidosCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira } from '../src/utils/relatorioCarteira.js'
+import { horasDiaCarteira, intervaloOperacionalCarteira } from '../src/utils/historicoRitmoCarteira.js'
 
 const pedido = { cliente: 'PLP', produto: 'TR0073', unidade: 'PC', qtd_pedido: 100, nro_op: '00123' }
 const pedidos = [
@@ -32,7 +33,8 @@ test('acompanha saldo, atendimento e prazo por item sem misturar unidades', () =
   assert.equal(porSeq('125/10').prazo, 'A confirmar')
   const r = resumirRelatorioCarteira(itens)
   assert.deepEqual([r.pedidos, r.itens, r.completo, r.parcial, r.pendente, r.revisar, r.atrasados, r.proximos, r.semData], [4, 5, 1, 2, 1, 1, 1, 1, 1])
-  assert.deepEqual(r.unidades.PC, { solicitado: 300, produzido: 200, pendente: 140, excedente: 40, atraso: 40, itensEstimados: 0, atendimento: 160 / 300 })
+  assert.deepEqual(r.unidades.PC, { solicitado: 300, produzido: 200, pendente: 140, excedente: 40, atraso: 40, itensEstimados: 0, atendimento: 160 / 300,
+    itensComSaldo: 2, itensComPrazo: 0, horasProducao: null, diasProducao: null, mediaProducaoDia: null, diasBaseRitmo: 0 })
   assert.equal(r.unidades.KG.pendente, 79.625)
 })
 
@@ -64,20 +66,82 @@ test('reconcilia apontamento legado em KG com o pedido mesmo com outra OP regist
   assert.equal(planilhasRelatorioCarteira([item])[2].linhas[1].at(-1), 'KG estimado pela unidade do pedido')
 })
 
-test('reabre as tres abas com OP textual e datas, quantidades e percentuais numericos', () => {
+test('reabre as abas com OP textual e datas, quantidades e percentuais numericos', () => {
   const wb = XLSX.utils.book_new()
   const itens = prepararRelatorioCarteira(pedidos.slice(0, 1), apontamentos, '2026-12-09')
   for (const { nome, linhas } of planilhasRelatorioCarteira(itens)) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(linhas), nome)
   }
   const lido = XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }))
-  assert.equal(lido.SheetNames.length, 3)
+  assert.equal(lido.SheetNames.length, 4)
   const ws = lido.Sheets['Itens da carteira']
   assert.equal(ws.D2.t, 's')
   assert.equal(ws.D2.v, '00123')
   assert.equal(ws.F2.w, '08/12/2026')
   assert.equal(ws.I2.v, 60)
   assert.equal(ws.M2.w, '60.0%')
+})
+
+test('estima dias com produção em Brasília, deduplica datas e usa o mesmo produto como base', () => {
+  const p = [pedidos[0], pedidos[1], pedidos[2], { ...pedidos[0], pedido_seq: '200/10', produto: 'SEM HISTORICO' }]
+  const historico = [
+    { ...p[0], inicio: '2026-12-07T23:00:00-03:00', fim: '2026-12-08T00:00:00-03:00', quantidade_liquida: 12 },
+    { ...p[0], inicio: '2026-12-08T02:30:00Z', fim: '2026-12-08T03:30:00Z', quantidade_liquida: 8 },
+    { ...p[0], inicio: '2026-12-08T09:00:00-03:00', fim: '2026-12-08T10:00:00-03:00', quantidade_liquida: 20 },
+    { ...p[0], inicio: '2026-12-09T09:00:00-03:00', quantidade_liquida: 5 },
+    { ...p[0], inicio: '2026-10-01T09:00:00-03:00', quantidade_liquida: 5 },
+    { ...p[2], inicio: '2026-12-08T09:00:00-03:00', quantidade_liquida: 5 },
+  ]
+  const itens = prepararRelatorioCarteira(p, historico, '2026-12-09')
+  const porSeq = seq => itens.find(i => i.pedido_seq === seq)
+  assert.equal(porSeq('123/10').mediaProducaoHora, 16)
+  assert.equal(porSeq('123/10').diasBaseRitmo, 2)
+  assert.equal(porSeq('123/10').horasProducao, 3.125)
+  assert.equal(porSeq('123/10').diasProducao, 3.125 / horasDiaCarteira)
+  assert.equal(porSeq('123/20').fonteRitmo, 'Mesmo produto e cliente')
+  assert.equal(porSeq('123/20').horasProducao, 6.25)
+  assert.equal(porSeq('124/10').diasProducao, null)
+  const resumo = resumirRelatorioCarteira(itens)
+  assert.deepEqual([resumo.unidades.PC.mediaProducaoDia, resumo.unidades.PC.horasProducao, resumo.unidades.PC.itensComPrazo, resumo.unidades.PC.itensComSaldo], [15, 9.375, 2, 3])
+  assert.equal(resumirRelatorioCarteira([porSeq('123/20')]).unidades.PC.mediaProducaoDia, null)
+  const ws = XLSX.utils.aoa_to_sheet(planilhasRelatorioCarteira([porSeq('123/10')])[2].linhas)
+  assert.equal(ws.R2.v, 16)
+  assert.equal(ws.S2.v, 3.125)
+  assert.equal(ws.S2.t, 'n')
+})
+
+test('busca histórico antigo de pedidos fora da carteira e usa ferramenta como referência sem misturar unidades', () => {
+  const exato = { ...pedido, pedido_seq: '300/10', produto: 'TR0011170292NCNI' }
+  const analogo = { ...pedido, pedido_seq: '301/10', produto: 'TR0011170765NCNI' }
+  const base = { ...exato, pedido_seq: '100/99', unidade: null,
+    inicio: '2026-08-03T16:10:00-03:00', fim: '2026-08-03T17:10:00-03:00', quantidade_liquida: 50 }
+  const itens = prepararRelatorioCarteira([exato, analogo], [base,
+    { ...base, unidade: 'KG', cliente: 'OUTRO', quantidade_liquida: 500 },
+  ], '2026-12-09')
+  assert.equal(itens[0].mediaProducaoHora, 50)
+  assert.equal(itens[0].horasProducao, 2)
+  assert.equal(itens[0].fonteRitmo, 'Mesmo produto e cliente')
+  assert.equal(itens[0].ritmoReferencia, true)
+  assert.equal(itens[1].mediaProducaoHora, 50)
+  assert.match(itens[1].fonteRitmo, /Mesma ferramenta/)
+  assert.equal(itens[1].ritmoReferencia, true)
+})
+
+test('calendario operacional soma 18h50 e inclui madrugada no turno anterior', () => {
+  assert.equal(horasDiaCarteira * 60, 1130)
+  const inicio = '2026-12-09T01:00:00-03:00'
+  assert.equal(intervaloOperacionalCarteira(inicio, '2026-12-09T01:20:00-03:00').data, '2026-12-08')
+  assert.equal(intervaloOperacionalCarteira(inicio, '2026-12-09T01:21:00-03:00'), null)
+  assert.ok(intervaloOperacionalCarteira('2026-12-08T16:00:00-03:00', '2026-12-08T17:00:00-03:00'))
+})
+
+test('nao estima saldo usando apenas um apontamento de quatro minutos', () => {
+  const p = { ...pedido, pedido_seq: '87934/30', produto: 'TR2185171805NCNI', qtd_pedido: 3000 }
+  const [i] = prepararRelatorioCarteira([p], [{
+    ...p, inicio: '2026-11-09T10:00:00-03:00', fim: '2026-11-09T10:04:00-03:00', quantidade_liquida: 1314,
+  }], '2026-12-09')
+  assert.equal(i.pendente, 1686)
+  assert.equal(i.horasProducao, null)
 })
 
 test('peso do saldo usa comprimento acabado e peso linear; KG ja e peso', () => {

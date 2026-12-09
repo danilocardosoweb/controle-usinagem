@@ -28,39 +28,42 @@ export function filtrarCarteira(itens, { busca = '', de = '', ate = '' } = {}) {
     ((!de && !ate) || (item.dataEntrega && (!de || item.dataEntrega >= de) && (!ate || item.dataEntrega <= ate))) &&
     (!termo || [item.pedido_seq, item.pedido_cliente, item.produto].some(valor => textoCarteira(valor).includes(termo))))
 }
-const chave = item => JSON.stringify([textoCarteira(item.cliente), textoCarteira(sequenciaEntrega(item)), textoCarteira(item.produto)])
+export const chaveApontamentoCarteira = item => JSON.stringify([textoCarteira(item.cliente), textoCarteira(sequenciaEntrega(item)), textoCarteira(item.produto)])
 const numero = valor => valor != null && String(valor).trim() !== '' && Number.isFinite(Number(valor)) ? Number(valor) : null
 const mil = valor => Math.round(valor * 1000)
-const unidade = valor => {
+export const unidadeCarteira = valor => {
   const texto = textoCarteira(valor)
   if (['KG', 'KGS', 'QUILO', 'QUILOS'].includes(texto)) return 'KG'
   if (['PC', 'PCS', 'PÇ', 'PÇS', 'PECA', 'PECAS', 'PEÇA', 'PEÇAS'].includes(texto)) return 'PC'
   return ''
 }
 
+export function apontamentoUsinagemCarteira(a, estrito = true) {
+  if ([a.exp_unidade, a.tipo].some(valor => textoCarteira(valor) === 'EMBALAGEM')) return false
+  return !estrito || !(a.etapa_embalagem || a.exp_stage || a.exp_fluxo_id || textoCarteira(a.exp_unidade) === 'ALUNICA')
+}
+
 export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = false, estimarUnidadesLegadas = false } = {}) {
   const producoes = new Map()
   const repeticoes = new Map()
   for (const pedido of pedidos) {
-    const id = chave(pedido)
+    const id = chaveApontamentoCarteira(pedido)
     repeticoes.set(id, (repeticoes.get(id) || 0) + 1)
   }
   for (const apontamento of apontamentos) {
-    if ([apontamento.exp_unidade, apontamento.tipo].some(valor => textoCarteira(valor) === 'EMBALAGEM')) continue
-    if (exigirUnidade && (apontamento.etapa_embalagem || apontamento.exp_stage || apontamento.exp_fluxo_id ||
-      textoCarteira(apontamento.exp_unidade) === 'ALUNICA')) continue
+    if (!apontamentoUsinagemCarteira(apontamento, exigirUnidade)) continue
     if (!sequenciaEntrega(apontamento) || !textoCarteira(apontamento.produto)) continue
     const qtd = numero(apontamento.quantidade_liquida ?? apontamento.quantidade)
     if (qtd === null || qtd <= 0) continue
-    const id = chave(apontamento)
+    const id = chaveApontamentoCarteira(apontamento)
     if (!producoes.has(id)) producoes.set(id, [])
-    producoes.get(id).push({ qtd, unidade: apontamento.unidade })
+    producoes.get(id).push({ qtd, unidade: apontamento.unidade, inicio: apontamento.inicio })
   }
 
   return pedidos.map(pedido => {
-    const id = chave(pedido)
+    const id = chaveApontamentoCarteira(pedido)
     const registros = producoes.get(id) || []
-    const unidadePedido = unidade(pedido.unidade)
+    const unidadePedido = unidadeCarteira(pedido.unidade)
     const solicitado = numero(pedido.qtd_pedido)
     const repetido = repeticoes.get(id) > 1
     const temMedidas = unidadePedido && solicitado > 0 && (unidadePedido !== 'PC' || Number.isInteger(solicitado)) &&
@@ -68,7 +71,7 @@ export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = f
     const estimavel = item => estimarUnidadesLegadas && !textoCarteira(item.unidade) &&
       (unidadePedido === 'KG' || (unidadePedido === 'PC' && Number.isInteger(item.qtd)))
     const compativeis = temMedidas ? registros.filter(item =>
-      ((!exigirUnidade && !textoCarteira(item.unidade)) || unidade(item.unidade) === unidadePedido || estimavel(item)) &&
+      ((!exigirUnidade && !textoCarteira(item.unidade)) || unidadeCarteira(item.unidade) === unidadePedido || estimavel(item)) &&
       (unidadePedido !== 'PC' || Number.isInteger(item.qtd))
     ) : []
     const produzidos = compativeis.reduce((total, item) => total + mil(item.qtd), 0)
@@ -79,6 +82,7 @@ export function montarCarteiraCliente(pedidos, apontamentos, { exigirUnidade = f
       ...pedido, unidade: unidadePedido, solicitado,
       dataEntrega: normalizarDataEntrega(pedido.dt_fatura),
       produzido: temMedidas ? produzidos / 1000 : null, pendente, situacao,
+      ...(exigirUnidade && { producaoConciliada: pendente === null ? [] : compativeis }),
       producaoEstimada: pendente !== null && compativeis.some(estimavel),
       motivo: repetido ? 'Mesmo pedido e produto repetidos no cadastro' : divergente ? 'Apontamento com quantidade ou unidade ausente/incompatível' : !temMedidas ? 'Confira o pedido, o produto e a quantidade/unidade cadastrada' : '',
     }
