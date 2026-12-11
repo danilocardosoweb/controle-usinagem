@@ -6,6 +6,7 @@ import useSupabase from '../hooks/useSupabase'
 import supabaseService from '../services/SupabaseService'
 import ExpedicaoService from '../services/ExpedicaoService'
 import ExpedicaoImpressao from '../components/ExpedicaoImpressao'
+import RelatorioDatasulModal from '../components/RelatorioDatasulModal'
 import KitsPanel from '../components/expedicao/KitsPanel'
 import CorrecaoApontamentoModal from '../components/CorrecaoApontamentoModal'
 import { useAuth } from '../contexts/AuthContext'
@@ -114,6 +115,7 @@ export default function Expedicao() {
   const [entregaAteModal, setEntregaAteModal] = useState('')
   const [ordemRacksModal, setOrdemRacksModal] = useState('entrega')
   const [romaneioSelecionado, setRomaneioSelecionado] = useState(null)
+  const [romaneioDatasul, setRomaneioDatasul] = useState(null)
   const [racksParaRomaneio, setRacksParaRomaneio] = useState([])
   const [itensRomaneioSelecionado, setItensRomaneioSelecionado] = useState([])
   const [clienteSelecionadoDetalhes, setClienteSelecionadoDetalhes] = useState(null)
@@ -1933,7 +1935,7 @@ export default function Expedicao() {
                         {rom.status.toUpperCase()}
                       </span>
                     </td>
-                    <td className="px-6 py-3 text-sm space-x-3 flex">
+                    <td className="flex flex-wrap gap-x-3 gap-y-2 px-6 py-3 text-sm">
                       <button
                         onClick={() => abrirImpressao(rom)}
                         className="text-purple-600 hover:text-purple-800 font-medium flex items-center gap-1"
@@ -1948,6 +1950,12 @@ export default function Expedicao() {
                       >
                         <FaDownload className="w-4 h-4" /> Excel
                       </button>
+                      {rom.status !== 'cancelado' && (
+                        <button type="button" onClick={() => setRomaneioDatasul(rom)}
+                          title="Rel. Apontamento Datasul" className="flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-900">
+                          <FaClipboardList aria-hidden="true" className="h-4 w-4" /> Datasul
+                        </button>
+                      )}
                       {rom.status === 'pendente' && (
                         <button
                           onClick={() => iniciarConferencia(rom)}
@@ -2544,6 +2552,7 @@ export default function Expedicao() {
         />
       )}
 
+      {romaneioDatasul && <RelatorioDatasulModal romaneio={romaneioDatasul} onClose={() => setRomaneioDatasul(null)} />}
       {clienteCarteira && (
         <CarteiraClienteExpedicao key={clienteCarteira} cliente={clienteCarteira} onClose={() => setClienteCarteira('')} />
       )}
