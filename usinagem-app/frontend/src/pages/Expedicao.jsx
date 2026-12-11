@@ -7,10 +7,12 @@ import supabaseService from '../services/SupabaseService'
 import ExpedicaoService from '../services/ExpedicaoService'
 import ExpedicaoImpressao from '../components/ExpedicaoImpressao'
 import RelatorioDatasulModal from '../components/RelatorioDatasulModal'
+import EditarPaletesRomaneioModal from '../components/EditarPaletesRomaneioModal'
 import KitsPanel from '../components/expedicao/KitsPanel'
 import CorrecaoApontamentoModal from '../components/CorrecaoApontamentoModal'
 import { useAuth } from '../contexts/AuthContext'
 import { isAdmin } from '../utils/auth'
+import { chavePaleteEdicao, podeEditarPaletes } from '../utils/editarPaletesRomaneio'
 import { criarBuscaPesoLinear, dadosPesoApontamento, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../utils/pesoExpedicao'
 import CarteiraClienteExpedicao from '../components/CarteiraClienteExpedicao'
 import { celulaExcelDataEntrega, entregasDoPalete, formatarDataEntrega, ordenarRacksPorEntrega, sequenciaEntrega, vincularDatasEntrega } from '../utils/entregaRomaneio'
@@ -116,6 +118,7 @@ export default function Expedicao() {
   const [ordemRacksModal, setOrdemRacksModal] = useState('entrega')
   const [romaneioSelecionado, setRomaneioSelecionado] = useState(null)
   const [romaneioDatasul, setRomaneioDatasul] = useState(null)
+  const [romaneioEmEdicao, setRomaneioEmEdicao] = useState(null)
   const [racksParaRomaneio, setRacksParaRomaneio] = useState([])
   const [itensRomaneioSelecionado, setItensRomaneioSelecionado] = useState([])
   const [clienteSelecionadoDetalhes, setClienteSelecionadoDetalhes] = useState(null)
@@ -1956,6 +1959,12 @@ export default function Expedicao() {
                           <FaClipboardList aria-hidden="true" className="h-4 w-4" /> Datasul
                         </button>
                       )}
+                      {podeEditarPaletes(rom, user?.role || user?.nivel_acesso) && (
+                        <button type="button" onClick={() => setRomaneioEmEdicao(rom)}
+                          className="flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-900">
+                          <FaEdit aria-hidden="true" className="h-4 w-4" /> Editar paletes
+                        </button>
+                      )}
                       {rom.status === 'pendente' && (
                         <button
                           onClick={() => iniciarConferencia(rom)}
@@ -2553,6 +2562,14 @@ export default function Expedicao() {
       )}
 
       {romaneioDatasul && <RelatorioDatasulModal romaneio={romaneioDatasul} onClose={() => setRomaneioDatasul(null)} />}
+      {romaneioEmEdicao && <EditarPaletesRomaneioModal romaneio={romaneioEmEdicao} user={user}
+        reservas={new Set([...racksExpedidosSet].map(chavePaleteEdicao))}
+        onClose={() => setRomaneioEmEdicao(null)}
+        onSalvo={async () => {
+          setRomaneioEmEdicao(null)
+          await Promise.all([loadRomaneios(), loadRomaneioItens(), loadApontamentosParaKits()])
+          await avisarOperacao({ tipo: 'success', titulo: 'Paletes atualizados', mensagem: 'A composição e os totais do romaneio foram atualizados.' })
+        }} />}
       {clienteCarteira && (
         <CarteiraClienteExpedicao key={clienteCarteira} cliente={clienteCarteira} onClose={() => setClienteCarteira('')} />
       )}
