@@ -81,7 +81,7 @@ export default function CalculadoraPesoApontamento({ ferramenta, comprimentoMm, 
                   className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
                   onClick={() => {
                     if (kg === null) return
-                    onAplicar(kg)
+                    onAplicar(kg, Number(pecas))
                     dialog.current.close()
                   }}
                 >
