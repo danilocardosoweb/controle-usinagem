@@ -24,6 +24,18 @@ export function calcularKgDePecas(pecas, comprimentoMm, pesoLinear) {
   return numeroPositivo(arredondarKg(quantidade * (comprimento / 1000) * peso))
 }
 
+export function estimarPecasEquivalentes(kg, comprimentoMm, pesoLinear) {
+  const peso = numeroPositivo(kg)
+  const comprimento = numeroPositivo(comprimentoMm)
+  const linear = numeroPositivo(pesoLinear)
+  if (peso === null || comprimento === null || linear === null) return null
+  const kgPorPeca = comprimento / 1000 * linear
+  if (kgPorPeca < 0.001) return null
+  const pecas = Math.round(peso / kgPorPeca)
+  // Só sugere uma contagem quando ela reproduz o peso informado em gramas.
+  return calcularKgDePecas(pecas, comprimento, linear) === peso ? pecas : null
+}
+
 export function detectarPossivelQuantidadeEmPecas(kgInformados, saldoKg, comprimentoMm, pesoLinear) {
   const saldo = numeroPositivo(saldoKg)
   const kgComoPecas = calcularKgDePecas(kgInformados, comprimentoMm, pesoLinear)

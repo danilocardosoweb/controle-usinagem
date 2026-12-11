@@ -9,7 +9,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement
 import * as XLSX from 'xlsx'
 import { formatarEntregaPedido } from '../utils/entregaRomaneio'
 import { unidadeCarteira } from '../utils/carteiraExpedicao'
-import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, formatarQuantidadeApontamento } from '../utils/pesoExpedicao'
+import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPecasEquivalentes, formatarQuantidadeApontamento } from '../utils/pesoExpedicao'
 import CalculadoraPesoApontamento from '../components/CalculadoraPesoApontamento'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip)
@@ -1527,7 +1527,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   // Confirmação de apontamento
   const [confirmarAberto, setConfirmarAberto] = useState(false)
   const [qtdConfirmada, setQtdConfirmada] = useState('')
-  const [pesoAplicado, setPesoAplicado] = useState('')
+  const [pesoAplicado, setPesoAplicado] = useState(null)
   const [pesoRevisado, setPesoRevisado] = useState(false)
   const [rackOuPallet, setRackOuPallet] = useState('')
   const [qtdRefugo, setQtdRefugo] = useState('')
@@ -3471,7 +3471,12 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     return Number.isFinite(saldo) ? saldo : 0
   }, [formData.qtdPedido, totalApontado])
 
-  const alertaPeso = apontamentoEmKg && modo !== 'embalagem' && pesoAplicado !== `${chavePeso}:${formData.quantidade}`
+  const mostrarPecasDoPeso = apontamentoEmKg && modo !== 'embalagem'
+  const pecasDaCalculadora = pesoAplicado?.chave === `${chavePeso}:${formData.quantidade}` ? pesoAplicado.pecas : null
+  const pecasDoPeso = mostrarPecasDoPeso
+    ? pecasDaCalculadora ?? estimarPecasEquivalentes(formData.quantidade, Number(comprimentoAtual), pesoLinearAtual)
+    : null
+  const alertaPeso = mostrarPecasDoPeso && pecasDaCalculadora === null
     ? detectarPossivelQuantidadeEmPecas(formData.quantidade, saldoParaCortar, Number(comprimentoAtual), pesoLinearAtual)
     : null
   const formatarPeso = valor => Number(valor).toLocaleString('pt-BR', { maximumFractionDigits: 3 })
@@ -6320,14 +6325,14 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                   step={apontamentoEmKg ? '0.001' : '1'}
                   className="input-field input-field-sm min-w-0"
                 />
-                {apontamentoEmKg && modo !== 'embalagem' && (
+                {mostrarPecasDoPeso && (
                   <CalculadoraPesoApontamento
                     key={chavePeso}
                     ferramenta={ferramentaAtual}
                     comprimentoMm={Number(comprimentoAtual)}
                     pesoLinear={pesoLinearAtual}
-                    onAplicar={kg => {
-                      setPesoAplicado(`${chavePeso}:${kg}`)
+                    onAplicar={(kg, pecas) => {
+                      setPesoAplicado({ chave: `${chavePeso}:${kg}`, pecas })
                       setFormData(prev => ({ ...prev, quantidade: String(kg) }))
                     }}
                   />
@@ -6337,6 +6342,19 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                 <p className="mt-1 text-xs font-medium text-amber-800">Confira a unidade: {formatarPeso(formData.quantidade)} peças pesariam cerca de {formatarPeso(alertaPeso.kgComoPecas)} kg.</p>
               )}
             </div>
+            {mostrarPecasDoPeso && (
+              <div className="min-w-0 md:col-span-1">
+                <label htmlFor="quantidade-pecas-peso" className="block label-sm font-medium text-gray-700 mb-1">
+                  Qtd. de peças
+                </label>
+                <output id="quantidade-pecas-peso" className="flex min-h-[36px] items-center rounded-md border border-blue-200 bg-blue-50 px-2 text-sm font-semibold tabular-nums text-blue-900">
+                  {pecasDoPeso === null ? '—' : `${pecasDaCalculadora === null ? '≈ ' : ''}${pecasDoPeso.toLocaleString('pt-BR')}`}
+                </output>
+                {pecasDoPeso !== null && (
+                  <span className="mt-1 block text-xs text-gray-600">{pecasDaCalculadora === null ? 'Estimada pelo peso' : 'Da calculadora'}</span>
+                )}
+              </div>
+            )}
             
             <div className="md:col-span-1 lg:col-span-1">
               <label className="block label-sm font-medium text-gray-700 mb-1">
@@ -6383,7 +6401,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               </output>
             </div>
 
-            <div className="md:col-span-2 lg:col-span-2">
+            <div className={mostrarPecasDoPeso ? 'md:col-span-1' : 'md:col-span-2'}>
               <label className="block label-sm font-medium text-gray-700 mb-1">
                 Nº OP
               </label>

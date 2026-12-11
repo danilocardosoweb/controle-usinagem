@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { isAdmin } from '../utils/auth'
 import { chavePaleteEdicao, podeEditarPaletes } from '../utils/editarPaletesRomaneio'
 import { criarBuscaPesoLinear, dadosPesoApontamento, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../utils/pesoExpedicao'
+import { estimarPecasDoRack, formatarQuantidadesExpedicao, somarQuantidadeExpedicao, somarRacksExpedicao } from '../utils/quantidadesExpedicao'
 import CarteiraClienteExpedicao from '../components/CarteiraClienteExpedicao'
 import { celulaExcelDataEntrega, entregasDoPalete, formatarDataEntrega, ordenarRacksPorEntrega, sequenciaEntrega, vincularDatasEntrega } from '../utils/entregaRomaneio'
 import * as XLSX from 'xlsx'
@@ -414,7 +415,10 @@ export default function Expedicao() {
           rack,
           apontamentos: [],
           pesos: [],
-          totalPecas: 0,
+          totaisPorUnidade: {},
+          unidadeInferida: false,
+          pecasEquivalentes: 0,
+          kgSemEquivalencia: false,
           clientes: new Set(),
           produtos: new Set(),
           pedidos: new Set(),
@@ -423,8 +427,15 @@ export default function Expedicao() {
       }
       const grupo = grupos[chave]
       grupo.apontamentos.push(a)
-      grupo.totalPecas += Number(a.quantidade || 0)
-      grupo.pesos.push(estimarPesoApontamento(a, obterUnidadeApontamento(a), buscarPesoLinear))
+      const unidade = obterUnidadeApontamento(a)
+      somarQuantidadeExpedicao(grupo.totaisPorUnidade, unidade, a.quantidade)
+      grupo.unidadeInferida ||= !String(a.unidade || a.unidade_medida || '').trim() && unidade === 'KG'
+      grupo.pesos.push(estimarPesoApontamento(a, unidade, buscarPesoLinear))
+      if (unidade === 'KG') {
+        const equivalencia = estimarPecasDoRack(a, unidade, buscarPesoLinear)
+        grupo.pecasEquivalentes += equivalencia ?? 0
+        grupo.kgSemEquivalencia ||= equivalencia === null
+      }
       grupo.clientes.add(String(a.cliente || '').trim().toUpperCase())
       grupo.produtos.add(String(a.produto || a.codigoPerfil || ''))
       const pedidoValor = String(a.pedido_seq || a.ordemTrabalho || a.ordem_trabalho || a.pedido_cliente || a.pedidoCliente || '').trim()
@@ -489,13 +500,19 @@ export default function Expedicao() {
           grupos[chave] = {
             cliente: chave,
             racks: [],
-            totalPecas: 0,
+            totaisPorUnidade: {},
+            unidadeInferida: false,
+            pecasEquivalentes: 0,
+            kgSemEquivalencia: false,
             produtos: new Set(),
             pedidos: new Set()
           }
         }
         grupos[chave].racks.push(rack)
-        grupos[chave].totalPecas += rack.totalPecas
+        for (const [unidade, qtd] of Object.entries(rack.totaisPorUnidade)) somarQuantidadeExpedicao(grupos[chave].totaisPorUnidade, unidade, qtd)
+        grupos[chave].unidadeInferida ||= rack.unidadeInferida
+        grupos[chave].pecasEquivalentes += rack.pecasEquivalentes
+        grupos[chave].kgSemEquivalencia ||= rack.kgSemEquivalencia
         rack.produtos.forEach(prod => grupos[chave].produtos.add(prod))
         rack.pedidos.forEach(ped => grupos[chave].pedidos.add(ped))
       })
@@ -510,7 +527,7 @@ export default function Expedicao() {
     
     return {
       racksProntos: racksAgrupados.length,
-      totalPecas: racksAgrupados.reduce((sum, r) => sum + r.totalPecas, 0),
+      totaisPorUnidade: somarRacksExpedicao(racksAgrupados),
       romaneiosPendentes: romaneiosHoje.filter(r => r.status === 'pendente').length,
       romaneiosConferidos: romaneiosHoje.filter(r => r.status === 'conferido').length,
       romaneiosExpedidos: romaneiosHoje.filter(r => r.status === 'expedido').length
@@ -743,7 +760,7 @@ export default function Expedicao() {
     const termo = String(filtroRacksModal || '').trim().toLocaleUpperCase('pt-BR')
     const termoRack = normalizarBuscaPalete(termo)
     const racksEncontrados = clienteSelecionadoDetalhes.racks
-      .filter(rack => Number(rack.totalPecas) > 0)
+      .filter(rack => Object.keys(rack.totaisPorUnidade).length > 0)
       .filter((rack) => {
         if (!termo) return true
         if (termoRack && normalizarBuscaPalete(rack.rack).includes(termoRack)) {
@@ -1501,8 +1518,8 @@ export default function Expedicao() {
             <div className="text-3xl font-bold text-gray-800">{indicadores.racksProntos}</div>
           </div>
           <div className="bg-white p-4 rounded-lg shadow border-l-4 border-blue-500">
-            <div className="text-gray-600 text-sm font-medium">Total Peças</div>
-            <div className="text-3xl font-bold text-gray-800">{indicadores.totalPecas}</div>
+            <div className="text-gray-600 text-sm font-medium">Quantidade disponível</div>
+            <div className="text-3xl font-bold text-gray-800">{formatarQuantidadesExpedicao(indicadores.totaisPorUnidade)}</div>
           </div>
           <div className="bg-white p-4 rounded-lg shadow border-l-4 border-yellow-500">
             <div className="text-gray-600 text-sm font-medium">Romaneios Pendentes</div>
@@ -1654,7 +1671,7 @@ export default function Expedicao() {
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Racks</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Produtos</th>
                       <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Pedidos</th>
-                      <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Total Peças</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Quantidade</th>
                       <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-700">Peso estimado (kg)</th>
                       <th scope="col" className="w-[15rem] px-6 py-3 text-left text-sm font-medium text-gray-700">Ações</th>
                     </tr>
@@ -1676,7 +1693,13 @@ export default function Expedicao() {
                         <td className="px-6 py-4 text-sm text-gray-600">
                           {cg.pedidos.size ? Array.from(cg.pedidos).slice(0, 2).join(', ') + (cg.pedidos.size > 2 ? ` +${cg.pedidos.size - 2}` : '') : '-'}
                         </td>
-                        <td className="whitespace-nowrap px-6 py-4 font-bold tabular-nums text-gray-800">{cg.totalPecas.toLocaleString('pt-BR')} PC</td>
+                        <td className="whitespace-nowrap px-6 py-4 font-bold tabular-nums text-gray-800">
+                          {formatarQuantidadesExpedicao(cg.totaisPorUnidade)}
+                          {cg.pecasEquivalentes > 0 && !cg.kgSemEquivalencia && (
+                            <small className="block font-normal text-gray-600">≈ {cg.pecasEquivalentes.toLocaleString('pt-BR')} peças no peso em KG</small>
+                          )}
+                          {cg.unidadeInferida && <small className="block font-normal text-amber-800">Inclui unidade inferida</small>}
+                        </td>
                         <td className="px-4 py-4 text-right text-sm font-semibold text-gray-800">
                           <PesoEstimado resumo={resumirPesos(cg.racks.flatMap(rack => rack.pesos))} />
                         </td>
@@ -2295,7 +2318,7 @@ export default function Expedicao() {
             <div className="p-6 space-y-4">
               <div className="bg-blue-50 p-4 rounded border border-blue-200">
                 <p className="text-sm text-blue-800">
-                  <strong>{racksParaRomaneio.length}</strong> racks selecionados | <strong>{racksParaRomaneio.reduce((sum, r) => sum + r.totalPecas, 0)}</strong> peças
+                  <strong>{racksParaRomaneio.length}</strong> racks selecionados | <strong>{formatarQuantidadesExpedicao(somarRacksExpedicao(racksParaRomaneio))}</strong>
                 </p>
               </div>
 
@@ -2304,7 +2327,7 @@ export default function Expedicao() {
                   <div key={idx} className="p-3 bg-gray-50 rounded border border-gray-200 flex justify-between items-center">
                     <div>
                       <p className="font-medium text-gray-800">{rack.rack}</p>
-                      <p className="text-sm text-gray-600">{rack.totalPecas} PC | {Array.from(rack.clientes).join(', ')}</p>
+                      <p className="text-sm text-gray-600">{formatarQuantidadesExpedicao(rack.totaisPorUnidade)} | {Array.from(rack.clientes).join(', ')}</p>
                     </div>
                     <button
                       onClick={() => setRacksParaRomaneio(racksParaRomaneio.filter((_, i) => i !== idx))}
@@ -2585,7 +2608,7 @@ export default function Expedicao() {
               <div>
                 <h2 id="titulo-racks-acabados" className="text-lg sm:text-xl font-bold text-gray-800">Racks Acabados — {clienteSelecionadoDetalhes.cliente}</h2>
                 <p className="text-sm text-gray-500 mt-1">
-                  {clienteSelecionadoDetalhes.racks.length} rack(s) • {clienteSelecionadoDetalhes.totalPecas.toLocaleString('pt-BR')} peças
+                  {clienteSelecionadoDetalhes.racks.length} rack(s) • {formatarQuantidadesExpedicao(clienteSelecionadoDetalhes.totaisPorUnidade)}
                 </p>
               </div>
               <button type="button" aria-label="Fechar racks acabados" onClick={() => setDetalhesModalAberto(false)} className="p-2 text-gray-500 hover:text-gray-700">
@@ -2666,7 +2689,7 @@ export default function Expedicao() {
                 </span>
                 {racksModalSelecionados.length > 0 && (
                   <span className="text-sm text-blue-600 font-medium">
-                    {racksModalSelecionados.length} selecionado(s) — {racksModalSelecionados.reduce((s, r) => s + r.totalPecas, 0).toLocaleString('pt-BR')} PC
+                    {racksModalSelecionados.length} selecionado(s) — {formatarQuantidadesExpedicao(somarRacksExpedicao(racksModalSelecionados))}
                     {selecionadosForaDoFiltro > 0 && <span className="ml-2 text-amber-800">({selecionadosForaDoFiltro} fora do filtro)</span>}
                   </span>
                 )}
@@ -2742,7 +2765,13 @@ export default function Expedicao() {
                         <td className="px-4 py-3 text-sm text-gray-700">
                           {rack.comprimentos && rack.comprimentos.size ? Array.from(rack.comprimentos).join(', ') : '-'}
                         </td>
-                        <td className="px-4 py-3 font-bold text-gray-800">{rack.totalPecas.toLocaleString('pt-BR')} PC</td>
+                        <td className="px-4 py-3 font-bold text-gray-800">
+                          {formatarQuantidadesExpedicao(rack.totaisPorUnidade)}
+                          {rack.pecasEquivalentes > 0 && !rack.kgSemEquivalencia && (
+                            <small className="block font-normal text-gray-600">≈ {rack.pecasEquivalentes.toLocaleString('pt-BR')} peças no peso em KG</small>
+                          )}
+                          {rack.unidadeInferida && <small className="block font-normal text-amber-800">Unidade inferida</small>}
+                        </td>
                         <td className="px-4 py-3 text-right text-sm font-semibold text-gray-800">
                           <PesoEstimado resumo={resumirPesos(rack.pesos)} />
                         </td>
@@ -2751,7 +2780,8 @@ export default function Expedicao() {
                             const produto = Array.from(rack.produtos)[0] || ''
                             const comp = rack.comprimentos && rack.comprimentos.size ? Array.from(rack.comprimentos)[0] : ''
 
-                            const info = getAmarradosInfo(produto, comp, rack.totalPecas)
+                            const info = rack.produtos.size === 1 && rack.comprimentos.size <= 1
+                              ? getAmarradosInfo(produto, comp, rack.totaisPorUnidade.PC) : null
                             if (!info) return <span className="text-gray-400">-</span>
                             return (
                               <span className="inline-flex items-center gap-1 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
