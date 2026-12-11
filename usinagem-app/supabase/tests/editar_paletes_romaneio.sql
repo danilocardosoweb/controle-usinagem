@@ -28,7 +28,7 @@ create table public.apontamentos (
 create view public.vw_rack_saldos_detalhados as select * from public.apontamentos;
 create table public.pedidos (pedido_seq text, produto text, cliente text, unidade text);
 create table public.ferramentas_cfg (ferramenta text, comprimento_mm integer, peso_linear numeric);
-\ir ../migrations/20261211150000_editar_paletes_romaneio.sql
+\ir ../migrations/20261211125236_editar_paletes_romaneio.sql
 
 insert into public.usuarios values ('00000000-0000-0000-0000-000000000010', 'Supervisao', true, 'supervisor', 'senha-teste', null);
 insert into public.expedicao_romaneios (id,numero_romaneio,cliente,tipo,status) values
