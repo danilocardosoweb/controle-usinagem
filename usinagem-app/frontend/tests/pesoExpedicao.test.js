@@ -1,6 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { criarBuscaPesoLinear, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../src/utils/pesoExpedicao.js'
+import { calcularKgDePecas, criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../src/utils/pesoExpedicao.js'
+
+test('alerta quando a contagem em pecas explica melhor o saldo em kg', () => {
+  assert.deepEqual(detectarPossivelQuantidadeEmPecas(136, 390.6, 2250, 1.372), {
+    kgComoPecas: 419.832, saldoKg: 390.6,
+  })
+  assert.equal(detectarPossivelQuantidadeEmPecas(136, 390.6, 2250, null), null)
+  assert.equal(detectarPossivelQuantidadeEmPecas(136, 0, 2250, 1.372), null)
+  assert.equal(detectarPossivelQuantidadeEmPecas(390.6, 390.6, 2250, 1.372), null)
+  assert.equal(detectarPossivelQuantidadeEmPecas(60, 390.6, 2250, 1.372), null)
+  assert.equal(detectarPossivelQuantidadeEmPecas(370, 390.6, 1000, 1.04), null)
+})
+
+test('calculadora converte contagem inteira em peso com precisao de gramas', () => {
+  assert.equal(calcularKgDePecas('136', 2250, 1.372), 419.832)
+  assert.equal(calcularKgDePecas('1', 100, 1.372), 0.137)
+  assert.equal(calcularKgDePecas('1', 1, 0.1), null)
+  for (const pecas of ['', '0', '-1', '1.5', 'Infinity']) {
+    assert.equal(calcularKgDePecas(pecas, 2250, 1.372), null)
+  }
+  assert.equal(calcularKgDePecas(136, 0, 1.372), null)
+  assert.equal(calcularKgDePecas(136, 2250, null), null)
+})
 
 const buscarPesoLinear = criarBuscaPesoLinear([
   { ferramenta: 'TR-0073', comprimento_mm: 355, peso_linear: 0.94 },

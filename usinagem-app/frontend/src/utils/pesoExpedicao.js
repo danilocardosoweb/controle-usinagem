@@ -6,6 +6,24 @@ const numeroPositivo = (valor) => {
 const arredondarKg = (peso) => Math.round(peso * 1000) / 1000
 const normalizarFerramenta = (valor) => String(valor || '').trim().toUpperCase().replace(/[\s-]+/g, '')
 
+export function calcularKgDePecas(pecas, comprimentoMm, pesoLinear) {
+  const quantidade = Number(pecas)
+  const comprimento = numeroPositivo(comprimentoMm)
+  const peso = numeroPositivo(pesoLinear)
+  if (!Number.isSafeInteger(quantidade) || quantidade <= 0 || comprimento === null || peso === null) return null
+  return numeroPositivo(arredondarKg(quantidade * (comprimento / 1000) * peso))
+}
+
+export function detectarPossivelQuantidadeEmPecas(kgInformados, saldoKg, comprimentoMm, pesoLinear) {
+  const saldo = numeroPositivo(saldoKg)
+  const kgComoPecas = calcularKgDePecas(kgInformados, comprimentoMm, pesoLinear)
+  if (saldo === null || kgComoPecas === null) return null
+  const desvioInformado = Math.abs(Number(kgInformados) - saldo) / saldo
+  const desvioConvertido = Math.abs(kgComoPecas - saldo) / saldo
+  if (desvioConvertido > 0.2 || desvioInformado - desvioConvertido < 0.25) return null
+  return { kgComoPecas, saldoKg: saldo }
+}
+
 export function dadosPesoApontamento(item) {
   const produto = String(item.produto || item.codigoPerfil || '').trim().toUpperCase()
   const partes = produto.match(/^(EXP)-?(\d{3})|^([A-Z]+)-?(\d{4})/)

@@ -8,6 +8,9 @@ import { useNavigate } from 'react-router-dom'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Tooltip } from 'chart.js'
 import * as XLSX from 'xlsx'
 import { formatarEntregaPedido } from '../utils/entregaRomaneio'
+import { unidadeCarteira } from '../utils/carteiraExpedicao'
+import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas } from '../utils/pesoExpedicao'
+import CalculadoraPesoApontamento from '../components/CalculadoraPesoApontamento'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip)
 import { isVisualizador } from '../utils/auth'
@@ -1524,6 +1527,8 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   // Confirmação de apontamento
   const [confirmarAberto, setConfirmarAberto] = useState(false)
   const [qtdConfirmada, setQtdConfirmada] = useState('')
+  const [pesoAplicado, setPesoAplicado] = useState('')
+  const [pesoRevisado, setPesoRevisado] = useState(false)
   const [rackOuPallet, setRackOuPallet] = useState('')
   const [qtdRefugo, setQtdRefugo] = useState('')
   const [materialLongoManual, setMaterialLongoManual] = useState('')
@@ -2521,6 +2526,11 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   const processBasePath = typeof window !== 'undefined' ? (localStorage.getItem('processBasePath') || '') : ''
   const ferramentaAtual = extrairFerramenta(formData.codigoPerfil)
   const comprimentoAtual = String(formData.comprimentoAcabado || '').replace(/\D/g, '')
+  const unidadeApontamento = unidadeCarteira(formData.unidade)
+  const apontamentoEmKg = unidadeApontamento === 'KG'
+  const buscarPesoLinear = useMemo(() => criarBuscaPesoLinear(ferramentasCfg), [ferramentasCfg])
+  const pesoLinearAtual = buscarPesoLinear(ferramentaAtual, Number(comprimentoAtual))
+  const chavePeso = `${formData.ordemTrabalho}:${formData.codigoPerfil}:${comprimentoAtual}:${pesoLinearAtual}`
   const autoDocumentoAbertoRef = useRef('')
   const normalizarComprimentoComparacao = (valor) => {
     const digits = String(valor || '').replace(/\D/g, '')
@@ -3063,6 +3073,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     }
     // Abrir modal de confirmação antes de registrar
     setQtdConfirmada(String(formData.quantidade || ''))
+    setPesoRevisado(false)
     setRackOuPallet('')
     setQtdRefugo('')
     setComprimentoRefugo('')
@@ -3075,6 +3086,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   const concluirRegistro = async (forcarConfirmacao = false) => {
     const qtdForm = Number(formData.quantidade || 0)
     const qtdConf = Number(qtdConfirmada || 0)
+    if (alertaPeso && !pesoRevisado) return
     const paleteAcabado = String(formData.rack_acabado || '').trim().toUpperCase()
     if (!paleteAcabado) {
       alert('Aguarde a geração do palete acabado ou informe o número antes de confirmar.')
@@ -3152,6 +3164,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
       inicio: localInputToISO(formData.inicio),
       fim: formData.fim ? localInputToISO(formData.fim) : null,
       quantidade: qtdForm,
+      ...(unidadeApontamento ? { unidade: unidadeApontamento } : {}),
       qtd_refugo: Number(qtdRefugo || 0),
       comprimento_refugo: Number(comprimentoRefugo || 0),
       qtd_pedido: formData.qtdPedido ? Number(formData.qtdPedido) : null,
@@ -3457,6 +3470,11 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     const saldo = qtdPed - Number(totalApontado || 0)
     return Number.isFinite(saldo) ? saldo : 0
   }, [formData.qtdPedido, totalApontado])
+
+  const alertaPeso = apontamentoEmKg && modo !== 'embalagem' && pesoAplicado !== `${chavePeso}:${formData.quantidade}`
+    ? detectarPossivelQuantidadeEmPecas(formData.quantidade, saldoParaCortar, Number(comprimentoAtual), pesoLinearAtual)
+    : null
+  const formatarPeso = valor => Number(valor).toLocaleString('pt-BR', { maximumFractionDigits: 3 })
 
   // Apontamentos filtrados da ordem em tela
   const apontamentosDaOrdem = useMemo(() => {
@@ -6287,18 +6305,37 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
             </div>
 
             <div className="md:col-span-3 lg:col-span-3">
-              <label className="block label-sm font-medium text-gray-700 mb-1">
-                Quantidade Produzida
+              <label htmlFor="quantidade-produzida" className="block label-sm font-medium text-gray-700 mb-1">
+                Quantidade Produzida{unidadeApontamento && ` (${unidadeApontamento})`}
               </label>
-              <input
-                type="number"
-                name="quantidade"
-                value={formData.quantidade}
-                onChange={handleChange}
-                required
-                min="1"
-                className="input-field input-field-sm"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="quantidade-produzida"
+                  type="number"
+                  name="quantidade"
+                  value={formData.quantidade}
+                  onChange={handleChange}
+                  required
+                  min={apontamentoEmKg ? '0.001' : '1'}
+                  step={apontamentoEmKg ? '0.001' : '1'}
+                  className="input-field input-field-sm min-w-0"
+                />
+                {apontamentoEmKg && modo !== 'embalagem' && (
+                  <CalculadoraPesoApontamento
+                    key={chavePeso}
+                    ferramenta={ferramentaAtual}
+                    comprimentoMm={Number(comprimentoAtual)}
+                    pesoLinear={pesoLinearAtual}
+                    onAplicar={kg => {
+                      setPesoAplicado(`${chavePeso}:${kg}`)
+                      setFormData(prev => ({ ...prev, quantidade: String(kg) }))
+                    }}
+                  />
+                )}
+              </div>
+              {alertaPeso && (
+                <p className="mt-1 text-xs font-medium text-amber-800">Confira a unidade: {formatarPeso(formData.quantidade)} peças pesariam cerca de {formatarPeso(alertaPeso.kgComoPecas)} kg.</p>
+              )}
             </div>
             
             <div className="md:col-span-1 lg:col-span-1">
@@ -6328,16 +6365,22 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
             </div>
 
             <div className="md:col-span-1 lg:col-span-1">
-              <label className="block label-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="unidade-apontamento" className="block label-sm font-medium text-gray-700 mb-1">
                 Unidade
               </label>
-              <input
-                type="text"
-                name="unidade"
-                value={formData.unidade}
-                readOnly
-                className="input-field input-field-sm bg-gray-100"
-              />
+              <output
+                id="unidade-apontamento"
+                className={`flex min-h-[36px] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1 ${apontamentoEmKg
+                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  : unidadeApontamento === 'PC'
+                    ? 'border-blue-200 bg-blue-50 text-blue-900'
+                    : 'border-gray-200 bg-gray-50 text-gray-600'}`}
+              >
+                <strong className="text-sm">{unidadeApontamento || formData.unidade || '—'}</strong>
+                {unidadeApontamento && (
+                  <span className="text-xs font-medium">{apontamentoEmKg ? 'Quilos' : 'Peças'}</span>
+                )}
+              </output>
             </div>
 
             <div className="md:col-span-2 lg:col-span-2">
@@ -6735,13 +6778,22 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
             </div>
             <div className="space-y-3">
               <div>
-                <label className="block text-sm text-gray-700 mb-1">Quantidade Produzida</label>
+                <label className="block text-sm text-gray-700 mb-1">Quantidade Produzida{unidadeApontamento && ` (${unidadeApontamento})`}</label>
                 <input type="number" className="input-field input-field-sm bg-gray-100" value={formData.quantidade} readOnly />
               </div>
               <div>
-                <label className="block text-sm text-gray-700 mb-1">Confirmar Quantidade</label>
-                <input type="number" className="input-field input-field-sm" value={qtdConfirmada} onChange={(e)=>setQtdConfirmada(e.target.value)} />
+                <label className="block text-sm text-gray-700 mb-1">Confirmar Quantidade{unidadeApontamento && ` (${unidadeApontamento})`}</label>
+                <input type="number" step={apontamentoEmKg ? '0.001' : '1'} className="input-field input-field-sm" value={qtdConfirmada} onChange={(e)=>setQtdConfirmada(e.target.value)} />
               </div>
+              {alertaPeso && (
+                <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p><strong>Confira se digitou kg ou peças.</strong> O saldo é de {formatarPeso(alertaPeso.saldoKg)} kg. Se o número digitado for uma contagem de peças, o peso estimado é {formatarPeso(alertaPeso.kgComoPecas)} kg.</p>
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={pesoRevisado} onChange={event => setPesoRevisado(event.target.checked)} />
+                    O valor informado está em kg. Pode ser uma produção parcial.
+                  </label>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-sm text-gray-700 mb-1">Refugos/Sucata (PCs)</label>
@@ -6847,7 +6899,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               >
                 Inspeção QA
               </button>
-              <button type="button" className="btn-primary" onClick={concluirRegistro}>Confirmar</button>
+              <button type="button" className="btn-primary disabled:opacity-50" disabled={Boolean(alertaPeso && !pesoRevisado)} onClick={() => concluirRegistro()}>Confirmar</button>
             </div>
           </div>
         </div>
@@ -6867,10 +6919,10 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
             </div>
 
             <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4 space-y-1 text-sm">
-              <div className="flex justify-between"><span className="text-gray-600">Qtd. do Pedido:</span><span className="font-semibold">{alertaExcessoDados.qtdPed} pcs</span></div>
-              <div className="flex justify-between"><span className="text-gray-600">Limite permitido (+10%):</span><span className="font-semibold">{Math.floor(alertaExcessoDados.qtdPed * 1.10)} pcs</span></div>
-              <div className="flex justify-between border-t border-red-200 pt-1 mt-1"><span className="text-gray-600">Total com este apontamento:</span><span className="font-bold text-red-700">{alertaExcessoDados.totalComAtual} pcs ({alertaExcessoDados.percentual}% acima)</span></div>
-              <div className="flex justify-between"><span className="text-gray-600">Excedente:</span><span className="font-bold text-red-700">+{alertaExcessoDados.excesso} pcs</span></div>
+              <div className="flex justify-between"><span className="text-gray-600">Qtd. do Pedido:</span><span className="font-semibold">{formatarPeso(alertaExcessoDados.qtdPed)} {unidadeApontamento}</span></div>
+              <div className="flex justify-between"><span className="text-gray-600">Limite permitido (+10%):</span><span className="font-semibold">{formatarPeso(apontamentoEmKg ? alertaExcessoDados.qtdPed * 1.1 : Math.floor(alertaExcessoDados.qtdPed * 1.1))} {unidadeApontamento}</span></div>
+              <div className="flex justify-between border-t border-red-200 pt-1 mt-1"><span className="text-gray-600">Total com este apontamento:</span><span className="font-bold text-red-700">{formatarPeso(alertaExcessoDados.totalComAtual)} {unidadeApontamento} ({alertaExcessoDados.percentual}% acima)</span></div>
+              <div className="flex justify-between"><span className="text-gray-600">Excedente:</span><span className="font-bold text-red-700">+{formatarPeso(alertaExcessoDados.excesso)} {unidadeApontamento}</span></div>
             </div>
 
             <div className="bg-yellow-50 border border-yellow-300 rounded-lg p-4 mb-5 text-sm text-yellow-900">
