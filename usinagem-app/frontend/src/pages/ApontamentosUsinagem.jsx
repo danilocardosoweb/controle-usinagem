@@ -9,7 +9,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement
 import * as XLSX from 'xlsx'
 import { formatarEntregaPedido } from '../utils/entregaRomaneio'
 import { unidadeCarteira } from '../utils/carteiraExpedicao'
-import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas } from '../utils/pesoExpedicao'
+import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, formatarQuantidadeApontamento } from '../utils/pesoExpedicao'
 import CalculadoraPesoApontamento from '../components/CalculadoraPesoApontamento'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip)
@@ -4180,13 +4180,13 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                 className="px-3 py-1 rounded-md bg-primary-50 text-primary-700 text-sm font-semibold border border-primary-200"
                 title="Soma de apontamentos desta ordem"
               >
-                Qtd. Apontada: {totalApontado}
+                Qtd. Apontada: {formatarQuantidadeApontamento(totalApontado)}
               </div>
               <div
                 className="px-3 py-1 rounded-md bg-amber-50 text-amber-700 text-sm font-semibold border border-amber-200"
                 title="Saldo para cortar = Qtd.Pedido - Qtd. Apontada"
               >
-                Saldo p/ Cortar: {saldoParaCortar}
+                Saldo p/ Cortar: {formatarQuantidadeApontamento(saldoParaCortar, unidadeApontamento)}
               </div>
               <button
                 type="button"

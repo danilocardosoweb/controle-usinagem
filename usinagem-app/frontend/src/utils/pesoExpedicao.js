@@ -6,6 +6,16 @@ const numeroPositivo = (valor) => {
 const arredondarKg = (peso) => Math.round(peso * 1000) / 1000
 const normalizarFerramenta = (valor) => String(valor || '').trim().toUpperCase().replace(/[\s-]+/g, '')
 
+const quantidadePtBr = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 })
+const pesoPtBr = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+export function formatarQuantidadeApontamento(valor, unidade) {
+  const formatador = unidade === 'KG' ? pesoPtBr : quantidadePtBr
+  const quantidade = formatador.format(valor)
+  if (unidade === 'KG') return `${quantidade} kg`
+  return unidade === 'PC' ? `${quantidade} PC` : quantidade
+}
+
 export function calcularKgDePecas(pecas, comprimentoMm, pesoLinear) {
   const quantidade = Number(pecas)
   const comprimento = numeroPositivo(comprimentoMm)

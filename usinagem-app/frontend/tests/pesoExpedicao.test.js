@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calcularKgDePecas, criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../src/utils/pesoExpedicao.js'
+import { calcularKgDePecas, criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPesoApontamento, formatarQuantidadeApontamento, resumirPesoRomaneio, resumirPesos } from '../src/utils/pesoExpedicao.js'
+
+test('formata saldo em pt-BR sem ruido de arredondamento e preserva gramas', () => {
+  assert.equal(formatarQuantidadeApontamento(390.6 - 136, 'KG'), '254,60 kg')
+  assert.equal(formatarQuantidadeApontamento(419.832, 'KG'), '419,832 kg')
+  assert.equal(formatarQuantidadeApontamento(1500, 'PC'), '1.500 PC')
+  assert.equal(formatarQuantidadeApontamento(136, ''), '136')
+})
 
 test('alerta quando a contagem em pecas explica melhor o saldo em kg', () => {
   assert.deepEqual(detectarPossivelQuantidadeEmPecas(136, 390.6, 2250, 1.372), {
