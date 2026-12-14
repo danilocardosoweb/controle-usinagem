@@ -9,6 +9,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement
 import * as XLSX from 'xlsx'
 import { formatarEntregaPedido } from '../utils/entregaRomaneio'
 import { unidadeCarteira } from '../utils/carteiraExpedicao'
+import { comprimentoEstoqueCorte, PEDIDO_ESTOQUE_CORTE } from '../utils/estoqueCorte'
 import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPecasEquivalentes, formatarQuantidadeApontamento } from '../utils/pesoExpedicao'
 import CalculadoraPesoApontamento from '../components/CalculadoraPesoApontamento'
 
@@ -477,6 +478,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     codigoProdutoCliente: '', // novo: código do produto do cliente
     rack_acabado: '' // novo: rack do produto acabado
   })
+  const apontandoParaEstoque = modo !== 'embalagem' && formData.ordemTrabalho === PEDIDO_ESTOQUE_CORTE
 
   // Estados do contador de tempo
   const [timerOn, setTimerOn] = useState(false)
@@ -2918,8 +2920,12 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     // Pedido genérico sempre no topo (aparece se busca vazia ou texto bate)
     const t = (buscaTexto || '').trim().toLowerCase()
     const incluirGenerico = !t || 'teste'.includes(t) || 'interno'.includes(t) || 'generico'.includes(t) || 'sem pedido'.includes(t) || 'teste/01'.includes(t)
-    return incluirGenerico ? [PEDIDO_GENERICO, ...filtradas] : filtradas
-  }, [ordensTrabalho, buscaTexto])
+    const opcoes = incluirGenerico ? [PEDIDO_GENERICO] : []
+    if (modo !== 'embalagem' && (!t || 'estoque/01 apontar para estoque sobras sem pedido'.includes(t))) {
+      opcoes.push({ ...PEDIDO_GENERICO, id: PEDIDO_ESTOQUE_CORTE, cliente: 'ESTOQUE DE CORTE', descricao: 'Apontar para estoque', _estoque: true })
+    }
+    return [...opcoes, ...filtradas]
+  }, [ordensTrabalho, buscaTexto, modo])
   
   // Atualizar o operador quando o usuário for carregado
   useEffect(() => {
@@ -2985,6 +2991,29 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
 
   const handleChange = (e) => {
     const { name, value } = e.target
+    if (apontandoParaEstoque && name === 'codigoPerfil') {
+      const codigo = value.trim().toUpperCase()
+      setFormData(prev => ({
+        ...prev, codigoPerfil: codigo, codigoProdutoCliente: '',
+        comprimentoAcabado: comprimentoEstoqueCorte(codigo) || '',
+      }))
+      return
+    }
+    if (name === 'ordemTrabalho' && value === PEDIDO_ESTOQUE_CORTE && modo !== 'embalagem') {
+      const inicio = formData.inicio || getNowLocalInput()
+      setFormData(prev => ({
+        ...prev, ordemTrabalho: value, cliente: 'ESTOQUE DE CORTE', unidade: 'PC',
+        codigoPerfil: '', comprimentoAcabado: '', quantidade: '', qtdPedido: 0, separado: '',
+        perfilLongo: '', dtFatura: '', nroOp: '', pedidoCliente: '', codigoProdutoCliente: '',
+        rack_acabado: '', rackOuPallet: '', rack_ou_pallet: '', romaneioNumero: '', loteExterno: '',
+        lotesExternos: [], amarradosDetalhados: [], inicio, fim: prev.fim || addMinutesToInput(inicio, 60),
+      }))
+      setPedidoSeqSelecionado(value)
+      setRackDigitado('')
+      setLotesEncontrados([])
+      setLotesSelecionados([])
+      return
+    }
     
     // Se selecionou uma ordem de trabalho, preenche os campos relacionados automaticamente
     if (name === 'ordemTrabalho') {
@@ -3059,6 +3088,10 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
   
   const handleSubmit = (e) => {
     e.preventDefault()
+    if (apontandoParaEstoque && (!comprimentoEstoqueCorte(formData.codigoPerfil) || !unidadeApontamento)) {
+      alert('Informe o código completo do produto acabado, com a medida no código, e selecione PC ou KG.')
+      return
+    }
     // Validação extra para pedido genérico
     if (formData.ordemTrabalho === 'TESTE/01') {
       if (!String(formData.codigoPerfil || '').trim()) {
@@ -3177,14 +3210,14 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
       rack_acabado: paleteAcabado,
       dureza_material: durezaMaterial || '',
       ocorrencias_anomalias: ocorrenciasAnomalias || '',
-      rack_finalizado: finalizarRack || false,
+      rack_finalizado: apontandoParaEstoque || finalizarRack,
       // Guardar seleção de lotes internos/externos na coluna padronizada
       lotes_externos: (formData.lotesExternos && formData.lotesExternos.length ? [...formData.lotesExternos] : []),
       lote: lote,
-      romaneio_numero: (formData.romaneioNumero && !/^0+$/.test(String(formData.romaneioNumero).trim())) ? String(formData.romaneioNumero).trim() : null,
+      romaneio_numero: (!apontandoParaEstoque && formData.romaneioNumero && !/^0+$/.test(String(formData.romaneioNumero).trim())) ? String(formData.romaneioNumero).trim() : null,
       lote_externo: formData.loteExterno || '',
       // NOVO: Código do produto do cliente
-      codigo_produto_cliente: formData.codigoProdutoCliente || '',
+      codigo_produto_cliente: apontandoParaEstoque ? '' : formData.codigoProdutoCliente || '',
       // NOVO: Detalhes completos dos amarrados para rastreabilidade
       amarrados_detalhados: amarradosDetalhados.length > 0 ? amarradosDetalhados : null,
       ...expFields
@@ -4179,7 +4212,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               <FaClipboardList className="w-3.5 h-3.5" />
             </button>
           </div>
-          {formData.ordemTrabalho && (
+          {formData.ordemTrabalho && !apontandoParaEstoque && (
             <div className="flex items-center gap-2">
               <div
                 className="px-3 py-1 rounded-md bg-primary-50 text-primary-700 text-sm font-semibold border border-primary-200"
@@ -5993,6 +6026,11 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
         </div>
 
         
+        {apontandoParaEstoque && (
+          <div className="mb-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            <strong>Estoque de corte</strong>: informe o código completo do produto acabado e a quantidade. O palete ficará reservado ao estoque, sem romaneio, até ser alocado pela tela Localizar palete.
+          </div>
+        )}
         {formData.ordemTrabalho === 'TESTE/01' && (
           <div className="mb-2 flex items-start gap-2 bg-amber-50 border border-amber-300 rounded-md px-3 py-2 text-amber-800 text-xs">
             <span className="text-amber-500 text-base mt-0.5">⚠️</span>
@@ -6068,6 +6106,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                 >
                   <option value="">{carregandoPedidos ? 'Carregando pedidos...' : 'Selecione o pedido'}</option>
                   <option value="TESTE/01">⚠️ TESTE/01 — Testes / Cortes sem Pedido (Uso Interno)</option>
+                  {modo !== 'embalagem' && <option value={PEDIDO_ESTOQUE_CORTE}>ESTOQUE/01 | Apontar para estoque</option>}
                   {ordensTrabalho.map(ordem => (
                     <option key={ordem.id} value={ordem.id}>
                       {ordem.id} - {ordem.ferramenta} - {ordem.comprimentoAcabado || ''}
@@ -6187,10 +6226,10 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                 type="text"
                 name="codigoPerfil"
                 value={formData.codigoPerfil}
-                readOnly={formData.ordemTrabalho !== 'TESTE/01'}
-                onChange={formData.ordemTrabalho === 'TESTE/01' ? handleChange : undefined}
-                placeholder={formData.ordemTrabalho === 'TESTE/01' ? 'Ex.: TR-0011, TP-0192...' : ''}
-                className={`input-field input-field-sm ${formData.ordemTrabalho === 'TESTE/01' ? 'border-amber-400 bg-amber-50' : 'bg-gray-100'}`}
+                readOnly={!apontandoParaEstoque && formData.ordemTrabalho !== 'TESTE/01'}
+                onChange={apontandoParaEstoque || formData.ordemTrabalho === 'TESTE/01' ? handleChange : undefined}
+                placeholder={apontandoParaEstoque ? 'Ex.: TP0192152250NCNT' : formData.ordemTrabalho === 'TESTE/01' ? 'Ex.: TR-0011, TP-0192...' : ''}
+                className={`input-field input-field-sm ${apontandoParaEstoque ? 'border-emerald-300 bg-white' : formData.ordemTrabalho === 'TESTE/01' ? 'border-amber-400 bg-amber-50' : 'bg-gray-100'}`}
               />
               {/* Mensagem de ferramenta removida para reduzir ruído visual */}
             </div>
@@ -6248,12 +6287,14 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               <label className="block label-sm font-medium text-gray-700 mb-1">
                 Código Cliente
               </label>
-              <AutocompleteCodigoCliente
+              {apontandoParaEstoque ? (
+                <input value="Sem pedido de cliente" readOnly className="input-field input-field-sm bg-gray-100" />
+              ) : <AutocompleteCodigoCliente
                 codigoTecno={formData.codigoPerfil || ''}
                 value={formData.codigoProdutoCliente}
                 onChange={(value) => setFormData(prev => ({ ...prev, codigoProdutoCliente: value }))}
                 placeholder="Digite ou busque o código do cliente..."
-              />
+              />}
             </div>
             
             <div className="md:col-span-3 lg:col-span-3">
@@ -6386,7 +6427,14 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               <label htmlFor="unidade-apontamento" className="block label-sm font-medium text-gray-700 mb-1">
                 Unidade
               </label>
-              <output
+              {apontandoParaEstoque ? (
+                <select id="unidade-apontamento" name="unidade" value={formData.unidade}
+                  onChange={event => setFormData(prev => ({ ...prev, unidade: event.target.value, quantidade: '' }))}
+                  className="input-field input-field-sm">
+                  <option value="PC">PC</option>
+                  <option value="KG">KG</option>
+                </select>
+              ) : <output
                 id="unidade-apontamento"
                 className={`flex min-h-[36px] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1 ${apontamentoEmKg
                   ? 'border-amber-300 bg-amber-50 text-amber-900'
@@ -6398,7 +6446,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                 {unidadeApontamento && (
                   <span className="text-xs font-medium">{apontamentoEmKg ? 'Quilos' : 'Peças'}</span>
                 )}
-              </output>
+              </output>}
             </div>
 
             <div className={mostrarPecasDoPeso ? 'md:col-span-1' : 'md:col-span-2'}>
@@ -6777,7 +6825,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               disabled={somenteVisualizacao}
               title={somenteVisualizacao ? 'Você não tem permissão para registrar apontamentos' : ''}
             >
-              Registrar Apontamento
+              {apontandoParaEstoque ? 'Registrar sobra em estoque' : 'Registrar Apontamento'}
             </button>
             {somenteVisualizacao && (
               <span className="ml-3 text-sm text-gray-500 italic">Modo visualização</span>
@@ -6858,7 +6906,8 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                   <input
                     type="checkbox"
                     id="finalizarRack"
-                    checked={finalizarRack}
+                    checked={apontandoParaEstoque || finalizarRack}
+                    disabled={apontandoParaEstoque}
                     onChange={(e) => setFinalizarRack(e.target.checked)}
                     className="mt-0.5 w-4 h-4 text-blue-600 border-blue-400 rounded focus:ring-blue-500"
                   />
@@ -7122,9 +7171,9 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                     const apontadoParaEsteItem = totalApontadoPorPedido[String(o.id)] || 0
                     const saldoItem = Number(o.qtdPedido || 0) - apontadoParaEsteItem
                     return (
-                    <tr key={o.id} className={`border-t ${o._generico ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50'}`}>
+                    <tr key={o.id} className={`border-t ${o._estoque ? 'bg-emerald-50' : o._generico ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50'}`}>
                       <td className="px-3 py-2 font-semibold">
-                        {o._generico ? (
+                        {o._estoque ? <span className="text-emerald-800">{o.id}</span> : o._generico ? (
                           <span className="inline-flex items-center gap-1.5">
                             <span className="bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wide">TESTE</span>
                             <span className="text-amber-700">{o.id}</span>
@@ -7185,6 +7234,11 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                           type="button"
                           className="btn-secondary py-1 px-2"
                           onClick={() => {
+                            if (o._estoque) {
+                              handleChange({ target: { name: 'ordemTrabalho', value: o.id } })
+                              setBuscaAberta(false)
+                              return
+                            }
                             // Seleciona e preenche o formulário
                             setFormData(prev => ({
                               ...prev,

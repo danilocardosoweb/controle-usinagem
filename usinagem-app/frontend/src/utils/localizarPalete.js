@@ -1,4 +1,5 @@
 import { chavePaleteEdicao } from './editarPaletesRomaneio.js'
+import { eEstoqueCorte } from './estoqueCorte.js'
 
 const texto = valor => String(valor ?? '').trim()
 const status = valor => texto(valor).toLowerCase()
@@ -36,6 +37,7 @@ export function classificarPalete({ saldos = [], apontamentos = [], itens = [], 
   else if (vinculos.some(item => item.divergencia)) situacao = 'divergencia'
   else if (faltamRomaneios || vinculos.some(item => item.faltaItem)) situacao = 'vinculo_a_verificar'
   else if (clientes.size > 1) situacao = 'conflito_clientes'
+  else if (disponiveis.some(eEstoqueCorte)) situacao = 'estoque_corte'
   else if (disponiveis.length) situacao = 'disponivel'
   else if (saldos.length || apontamentos.length || itens.length) situacao = 'sem_saldo'
 
@@ -59,7 +61,7 @@ export async function consultarPalete(db, valor, sinal) {
   const padrao = `USI*${codigo.slice(4)}`
   const consulta = (tabela, colunas) => db.from(tabela).select(colunas).abortSignal(sinal)
   const [saldosBrutos, apontamentosBrutos, itensBrutos] = await Promise.all([
-    paginar(() => consulta('vw_rack_saldos_detalhados', 'id,rack_saldo,saldo_quantidade,cliente,produto,pedido_seq,ordem_trabalho,romaneio_numero,unidade')
+    paginar(() => consulta('vw_rack_saldos_detalhados', 'id,rack_saldo,saldo_quantidade,quantidade,cliente,produto,pedido_seq,ordem_trabalho,romaneio_numero,unidade,comprimento_acabado_mm,rack_finalizado,quantidade_transferida_entrada,quantidade_transferida_saida,quantidade_sucateada_rack')
       .ilike('rack_saldo', padrao)),
     paginar(() => consulta('apontamentos', 'id,rack_acabado,rack_ou_pallet,cliente,produto,pedido_seq,ordem_trabalho,romaneio_numero')
       .or(`rack_acabado.ilike.${padrao},rack_ou_pallet.ilike.${padrao}`)),
