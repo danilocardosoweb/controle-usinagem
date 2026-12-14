@@ -17,6 +17,7 @@ import Pedidos from './pages/Pedidos'
 import PCP from './pages/PCP'
 import ManualUsuario from './pages/ManualUsuario'
 import Expedicao from './pages/Expedicao'
+import LocalizarPalete from './pages/LocalizarPalete'
 import MontagemPalete from './pages/MontagemPalete'
 import ChecklistInicioTurno from './pages/ChecklistInicioTurnoPage'
 import AdminMaquinasPage from './pages/AdminMaquinasPage'
@@ -80,6 +81,7 @@ function App() {
         <Route path="relatorios" element={<Relatorios />} />
         <Route path="relatorios/carteira-clientes" element={<CarteiraClientesPage />} />
         <Route path="expedicao" element={<Expedicao />} />
+        <Route path="expedicao/localizar-palete" element={<LocalizarPalete />} />
         <Route path="previsao-trabalho" element={<PrevisaoTrabalho />} />
         {/** Rota removida: EXP - Usinagem desativada */}
         <Route path="pcp" element={<PCP />} />

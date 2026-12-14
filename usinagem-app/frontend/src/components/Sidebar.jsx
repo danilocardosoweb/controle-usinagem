@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { FaCog, FaChartBar, FaClipboardList, FaTools, FaFileAlt, FaTachometerAlt, FaBars, FaTimes, FaClock, FaTasks, FaBoxOpen, FaWarehouse, FaQuestionCircle, FaTruck, FaCubes, FaClipboardCheck, FaIndustry, FaChevronDown, FaExternalLinkAlt } from 'react-icons/fa'
 import { useAuth } from '../contexts/AuthContext'
+import { FaSearch } from 'react-icons/fa'
 import logoTecno from '../assets/LogoTecno.png'
 import logoTecnoSemFundo from '../assets/LogoTecnoRedeSocial-SemFundo.png'
 
@@ -9,7 +10,7 @@ const secoes = [
   { id: 'producao', nome: 'Produção', icon: FaIndustry, rotas: ['/checklist-inicio-turno', '/apontamentos-usinagem', '/apontamentos-embalagem', '/apontamentos-paradas'] },
   { id: 'planejamento', nome: 'Planejamento', icon: FaTasks, rotas: ['/pedidos', '/previsao-trabalho', '/pcp'] },
   { id: 'relatorios', nome: 'Relatórios', icon: FaChartBar, rotas: ['/dashboard', '/relatorios', '/relatorios/carteira-clientes'] },
-  { id: 'expedicao', nome: 'Expedição', icon: FaTruck, rotas: ['/estoque', '/expedicao', '/montagem-palete'] },
+  { id: 'expedicao', nome: 'Expedição', icon: FaTruck, rotas: ['/estoque', '/expedicao', '/expedicao/localizar-palete', '/montagem-palete'] },
   { id: 'administracao', nome: 'Administração', icon: FaCog, rotas: ['/admin-maquinas', '/configuracoes'] },
 ]
 
@@ -30,7 +31,8 @@ const Sidebar = ({ isOpen, onToggle, onClose, isMobile }) => {
     { path: '/relatorios', name: 'Gerar relatórios', icon: <FaChartBar />, roles: ['admin', 'supervisor', 'operador'], end: true },
     { path: '/relatorios/carteira-clientes', name: 'Carteira de Clientes', icon: <FaClipboardList />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/estoque', name: 'Estoque', icon: <FaWarehouse />, roles: ['admin', 'supervisor', 'operador'] },
-    { path: '/expedicao', name: 'Racks e romaneios', icon: <FaTruck />, roles: ['admin', 'supervisor', 'operador'] },
+    { path: '/expedicao', name: 'Racks e romaneios', icon: <FaTruck />, roles: ['admin', 'supervisor', 'operador'], end: true },
+    { path: '/expedicao/localizar-palete', name: 'Localizar palete', icon: <FaSearch />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/montagem-palete', name: 'Montagem do Palete', icon: <FaCubes />, roles: ['admin', 'supervisor', 'operador'], external: true },
     { path: '/previsao-trabalho', name: 'Previsão de Trabalho', icon: <FaClock />, roles: ['admin', 'supervisor', 'operador'] },
     { path: '/pcp', name: 'PCP', icon: <FaTasks />, roles: ['admin', 'supervisor'] },
