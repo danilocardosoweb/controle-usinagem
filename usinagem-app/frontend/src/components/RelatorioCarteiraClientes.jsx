@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FaDownload } from 'react-icons/fa'
+import GanttCarteira from './GanttCarteira'
 import * as XLSX from 'xlsx'
 import { supabase } from '../config/supabase'
 import { filtrarCarteira, rotulosSituacaoCarteira, textoCarteira } from '../utils/carteiraExpedicao'
 import { formatarDataEntrega, sequenciaEntrega } from '../utils/entregaRomaneio'
 import { consultarPedidosCarteira, notaRitmoCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira } from '../utils/relatorioCarteira'
 
+import { rotuloDiaCarteira } from '../utils/jornadaCarteira'
 const inicial = { cliente: '', busca: '', de: '', ate: '', situacao: '', prazo: '' }
 const tamanhoPagina = 50
 const input = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm'
@@ -162,9 +164,10 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
               </p>
               <p className="mt-1 text-sm text-blue-900">{previsao.comPrazo} de {previsao.comSaldo} itens com saldo têm previsão{previsao.comPrazo < previsao.comSaldo ? ' · cobertura parcial' : ''}.</p>
             </div>
-            <p className="max-w-md text-sm text-blue-900">Um dia equivale a 18h50. Soma do tempo por item, sem considerar fila, paralelismo ou pausas.</p>
+            <p className="max-w-md text-sm text-blue-900">Um dia equivale a {rotuloDiaCarteira} de trabalho, com almoço e ceia descontados. Este total mede esforço de produção, não data de entrega.</p>
           </div>
           <div className="overflow-x-auto rounded-lg border bg-white">
+          {previsao.comSaldo > 0 && <GanttCarteira itens={itens} hoje={hoje} />}
             <table className="w-full whitespace-nowrap text-left text-sm">
               <caption className="px-3 py-2 text-left text-sm text-gray-700">
                 <strong>Totais por unidade</strong> · Itens em revisão não entram nos totais.
