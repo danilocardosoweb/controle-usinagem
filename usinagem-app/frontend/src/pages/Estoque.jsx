@@ -4,6 +4,7 @@ import useSupabase from '../hooks/useSupabase'
 import supabaseService from '../services/SupabaseService'
 import ImageModalViewer from '../components/ImageModalViewer'
 import CorrecaoLancamentoInsumoModal from '../components/CorrecaoLancamentoInsumoModal'
+import PaletesEstoqueModal from '../components/PaletesEstoqueModal'
 import * as XLSX from 'xlsx'
 import { useAuth } from '../contexts/AuthContext'
 import { isVisualizador } from '../utils/auth'
@@ -11,6 +12,7 @@ import { isVisualizador } from '../utils/auth'
 export default function Estoque() {
   const { user } = useAuth()
   const somenteVisualizacao = isVisualizador(user)
+  const [produtoPaletes, setProdutoPaletes] = useState(null)
   const CATEGORIAS_USINAGEM = [
     'CNC - Ferramental',
     'CNC - Consumíveis',
@@ -1136,6 +1138,7 @@ export default function Estoque() {
                               <FaComments className="text-sm" /> {observacoesPorProduto?.[r.produto]?.length || 0}
                             </button>
                           )}
+                          <button type="button" className="text-xs bg-blue-50 text-blue-800 hover:bg-blue-100 px-2 py-1 rounded whitespace-nowrap" onClick={() => setProdutoPaletes(r.produto)}>Paletes</button>
                           <button className="text-xs bg-purple-600 text-white hover:bg-purple-700 px-2 py-1 rounded whitespace-nowrap" onClick={()=>{ setDepositoMovForm({...depositoMovForm, produto: r.produto}); setDepositoMovOpen(true); setDepositoMovError('') }}>Mover</button>
                           <button className="text-xs bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded whitespace-nowrap" onClick={()=>openBaixa(r.produto)}>Baixa</button>
                         </td>
@@ -1149,6 +1152,17 @@ export default function Estoque() {
               </table>
             </div>
           </div>
+
+      {produtoPaletes && (
+        <PaletesEstoqueModal
+          key={produtoPaletes}
+          produto={produtoPaletes}
+          saldo={estoquePorProduto.find(item => item.produto === produtoPaletes)?.saldo ?? 0}
+          deposito={getDepositoAtual(produtoPaletes) === 'tecnoperfil' ? 'TecnoPerfil' : 'Alúnica'}
+          user={user}
+          onClose={() => setProdutoPaletes(null)}
+        />
+      )}
 
       {inventarioOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
