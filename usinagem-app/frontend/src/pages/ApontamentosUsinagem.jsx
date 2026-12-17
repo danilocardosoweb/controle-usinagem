@@ -9,7 +9,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement
 import * as XLSX from 'xlsx'
 import { formatarEntregaPedido } from '../utils/entregaRomaneio'
 import { unidadeCarteira } from '../utils/carteiraExpedicao'
-import { comprimentoEstoqueCorte, PEDIDO_ESTOQUE_CORTE } from '../utils/estoqueCorte'
+import { comprimentoEstoqueCorte, historicoProdutosEstoque, PEDIDO_ESTOQUE_CORTE, sugerirProdutosEstoque } from '../utils/estoqueCorte'
 import { criarBuscaPesoLinear, detectarPossivelQuantidadeEmPecas, estimarPecasEquivalentes, formatarQuantidadeApontamento } from '../utils/pesoExpedicao'
 import CalculadoraPesoApontamento from '../components/CalculadoraPesoApontamento'
 
@@ -479,6 +479,13 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     rack_acabado: '' // novo: rack do produto acabado
   })
   const apontandoParaEstoque = modo !== 'embalagem' && formData.ordemTrabalho === PEDIDO_ESTOQUE_CORTE
+  const historicoEstoque = useMemo(
+    () => modo === 'embalagem' ? { ultimoProduto: '', produtos: [] } : historicoProdutosEstoque(apontamentosDB, formData.operador || user?.nome),
+    [apontamentosDB, formData.operador, modo, user?.nome],
+  )
+  const opcoesProdutoEstoque = apontandoParaEstoque && !historicoEstoque.produtos.includes(formData.codigoPerfil)
+    ? sugerirProdutosEstoque(historicoEstoque.produtos, formData.codigoPerfil)
+    : []
 
   // Estados do contador de tempo
   const [timerOn, setTimerOn] = useState(false)
@@ -2994,16 +3001,17 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
     if (apontandoParaEstoque && name === 'codigoPerfil') {
       const codigo = value.trim().toUpperCase()
       setFormData(prev => ({
-        ...prev, codigoPerfil: codigo, codigoProdutoCliente: '',
+        ...prev, codigoPerfil: codigo, codigoProdutoCliente: '', quantidade: '',
         comprimentoAcabado: comprimentoEstoqueCorte(codigo) || '',
       }))
       return
     }
     if (name === 'ordemTrabalho' && value === PEDIDO_ESTOQUE_CORTE && modo !== 'embalagem') {
       const inicio = formData.inicio || getNowLocalInput()
+      const codigo = historicoEstoque.ultimoProduto
       setFormData(prev => ({
         ...prev, ordemTrabalho: value, cliente: 'ESTOQUE DE CORTE', unidade: 'PC',
-        codigoPerfil: '', comprimentoAcabado: '', quantidade: '', qtdPedido: 0, separado: '',
+        codigoPerfil: codigo, comprimentoAcabado: comprimentoEstoqueCorte(codigo) || '', quantidade: '', qtdPedido: 0, separado: '',
         perfilLongo: '', dtFatura: '', nroOp: '', pedidoCliente: '', codigoProdutoCliente: '',
         rack_acabado: '', rackOuPallet: '', rack_ou_pallet: '', romaneioNumero: '', loteExterno: '',
         lotesExternos: [], amarradosDetalhados: [], inicio, fim: prev.fim || addMinutesToInput(inicio, 60),
@@ -6222,15 +6230,27 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                   </span>
                 )}
               </div>
-              <input
-                type="text"
-                name="codigoPerfil"
-                value={formData.codigoPerfil}
-                readOnly={!apontandoParaEstoque && formData.ordemTrabalho !== 'TESTE/01'}
-                onChange={apontandoParaEstoque || formData.ordemTrabalho === 'TESTE/01' ? handleChange : undefined}
-                placeholder={apontandoParaEstoque ? 'Ex.: TP0192152250NCNT' : formData.ordemTrabalho === 'TESTE/01' ? 'Ex.: TR-0011, TP-0192...' : ''}
-                className={`input-field input-field-sm ${apontandoParaEstoque ? 'border-emerald-300 bg-white' : formData.ordemTrabalho === 'TESTE/01' ? 'border-amber-400 bg-amber-50' : 'bg-gray-100'}`}
-              />
+              <div className="group relative">
+                <input
+                  type="text"
+                  name="codigoPerfil"
+                  value={formData.codigoPerfil}
+                  readOnly={!apontandoParaEstoque && formData.ordemTrabalho !== 'TESTE/01'}
+                  onChange={apontandoParaEstoque || formData.ordemTrabalho === 'TESTE/01' ? handleChange : undefined}
+                  placeholder={apontandoParaEstoque ? 'Busque pelo código, ex.: TR0073' : formData.ordemTrabalho === 'TESTE/01' ? 'Ex.: TR-0011, TP-0192...' : ''}
+                  className={`input-field input-field-sm ${apontandoParaEstoque ? 'border-emerald-300 bg-white' : formData.ordemTrabalho === 'TESTE/01' ? 'border-amber-400 bg-amber-50' : 'bg-gray-100'}`}
+                />
+                {opcoesProdutoEstoque.length > 0 && (
+                  <ul aria-label="Produtos já apontados" className="absolute z-20 mt-1 hidden max-h-52 w-full overflow-auto rounded-md border bg-white shadow-lg group-focus-within:block">
+                    {opcoesProdutoEstoque.map(codigo => (
+                      <li key={codigo}>
+                        <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-emerald-50 focus:bg-emerald-50"
+                          onClick={() => handleChange({ target: { name: 'codigoPerfil', value: codigo } })}>{codigo}</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               {/* Mensagem de ferramenta removida para reduzir ruído visual */}
             </div>
 
@@ -7151,6 +7171,7 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
               <table className="min-w-full text-sm">
                 <thead className="bg-gray-50">
                   <tr>
+                    <th scope="col" className="text-left px-3 py-2 whitespace-nowrap">Ação</th>
                     <th className="text-left px-3 py-2 whitespace-nowrap">Pedido/Seq</th>
                     <th className="text-left px-3 py-2 whitespace-nowrap">Ferramenta</th>
                     <th className="text-left px-3 py-2">Produto</th>
@@ -7163,7 +7184,6 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                     <th className="text-right px-3 py-2 whitespace-nowrap">Apontado</th>
                     <th className="text-right px-3 py-2 whitespace-nowrap">Saldo</th>
                     <th className="text-right px-3 py-2 whitespace-nowrap">Faturado</th>
-                    <th className="text-left px-3 py-2"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -7172,6 +7192,48 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                     const saldoItem = Number(o.qtdPedido || 0) - apontadoParaEsteItem
                     return (
                     <tr key={o.id} className={`border-t ${o._estoque ? 'bg-emerald-50' : o._generico ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50'}`}>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          className="btn-secondary py-1 px-2"
+                          onClick={() => {
+                            if (o._estoque) {
+                              handleChange({ target: { name: 'ordemTrabalho', value: o.id } })
+                              setBuscaAberta(false)
+                              return
+                            }
+                            // Seleciona e preenche o formulário
+                            setFormData(prev => ({
+                              ...prev,
+                              ordemTrabalho: o.id,
+                              codigoPerfil: o.codigoPerfil,
+                              qtdPedido: o.qtdPedido,
+                              perfilLongo: o.perfilLongo,
+                              separado: o.separado,
+                              cliente: o.cliente,
+                              pedidoCliente: o.pedidoCliente,
+                              dtFatura: o.dtFatura,
+                              unidade: o.unidade,
+                              comprimentoAcabado: o.comprimentoAcabado,
+                              nroOp: o.nroOp,
+                              // Preenche início automaticamente se vazio
+                              inicio: (prev.inicio || getNowLocalInput()),
+                              // Define fim automaticamente como 1h após o início se ainda vazio
+                              fim: prev.fim || addMinutesToInput((prev.inicio || getNowLocalInput()), 60)
+                            }))
+                            setBuscaAberta(false)
+                            setPedidoSeqSelecionado(o.id)
+                            setRackModalPerfil({ perfilLongo: o.perfilLongo || '', codigoPerfil: o.codigoPerfil || '' })
+                            setRackDigitado('')
+                            setLotesEncontrados([])
+                            setLotesSelecionados([])
+                            // Para TESTE/01 o rack não é obrigatório — não abre modal
+                            if (!o._generico) setRackModalAberto(true)
+                          }}
+                        >
+                          Selecionar
+                        </button>
+                      </td>
                       <td className="px-3 py-2 font-semibold">
                         {o._estoque ? <span className="text-emerald-800">{o.id}</span> : o._generico ? (
                           <span className="inline-flex items-center gap-1.5">
@@ -7228,48 +7290,6 @@ const ApontamentosUsinagem = ({ tituloPagina = 'Apontamentos de Usinagem', subti
                             {Number(o.separado || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
                           </span>
                         )}
-                      </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          className="btn-secondary py-1 px-2"
-                          onClick={() => {
-                            if (o._estoque) {
-                              handleChange({ target: { name: 'ordemTrabalho', value: o.id } })
-                              setBuscaAberta(false)
-                              return
-                            }
-                            // Seleciona e preenche o formulário
-                            setFormData(prev => ({
-                              ...prev,
-                              ordemTrabalho: o.id,
-                              codigoPerfil: o.codigoPerfil,
-                              qtdPedido: o.qtdPedido,
-                              perfilLongo: o.perfilLongo,
-                              separado: o.separado,
-                              cliente: o.cliente,
-                              pedidoCliente: o.pedidoCliente,
-                              dtFatura: o.dtFatura,
-                              unidade: o.unidade,
-                              comprimentoAcabado: o.comprimentoAcabado,
-                              nroOp: o.nroOp,
-                              // Preenche início automaticamente se vazio
-                              inicio: (prev.inicio || getNowLocalInput()),
-                              // Define fim automaticamente como 1h após o início se ainda vazio
-                              fim: prev.fim || addMinutesToInput((prev.inicio || getNowLocalInput()), 60)
-                            }))
-                            setBuscaAberta(false)
-                            setPedidoSeqSelecionado(o.id)
-                            setRackModalPerfil({ perfilLongo: o.perfilLongo || '', codigoPerfil: o.codigoPerfil || '' })
-                            setRackDigitado('')
-                            setLotesEncontrados([])
-                            setLotesSelecionados([])
-                            // Para TESTE/01 o rack não é obrigatório — não abre modal
-                            if (!o._generico) setRackModalAberto(true)
-                          }}
-                        >
-                          Selecionar
-                        </button>
                       </td>
                     </tr>)
                   })}
