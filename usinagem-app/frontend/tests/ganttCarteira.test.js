@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FERIAS_CARTEIRA, inicioDiaGantt, simularGanttCarteira } from '../src/utils/ganttCarteira.js'
+import { criarEscalaGantt, unificarPartesGantt } from '../src/utils/escalaGanttCarteira.js'
+import { resumirSaldoProducaoCarteira } from '../src/utils/relatorioCarteira.js'
 
 const local = data => Date.parse(`${data}-03:00`)
 const item = (horasProducao, pedido_seq = '100/10', dataEntrega = '2026-12-21') => ({
@@ -39,4 +41,33 @@ test('cenario PLP de 71,834 horas atravessa as ferias com a jornada atual', () =
   const r = simularGanttCarteira([item(71.834)], { inicio: '2026-12-16T06:00' })
   assert.equal(r.fim, local('2027-01-04T13:29:02.400'))
   assert.ok(simularGanttCarteira([item(1)], { inicio: '2026-12-16T06:00', almoco: '15:00' }).erro)
+})
+
+test('escala agrupa ferias em uma coluna e mantem os limites de cada barra', () => {
+  const simulacao = simularGanttCarteira([item(3)], { inicio: '2026-12-21T23:00' })
+  const escala = criarEscalaGantt(simulacao, false)
+  assert.deepEqual(escala.colunas.map(c => c.tipo), ['dia', 'ferias', 'dia'])
+  const pausa = escala.colunas[1]
+  assert.equal(pausa.de, local('2026-12-22T00:00'))
+  assert.equal(pausa.ate, local('2027-01-04T00:00'))
+  assert.equal(escala.posicao(simulacao.filas[0].partes[0].ate), escala.posicao(pausa.de))
+  assert.ok(escala.posicao(simulacao.filas[0].partes[1].de) > escala.posicao(pausa.ate))
+})
+
+test('resumo une blocos adjacentes de pedidos, mas preserva as pausas', () => {
+  const simulacao = simularGanttCarteira([item(5), item(2, '100/20')], { inicio: '2026-12-21T06:00' })
+  assert.deepEqual(unificarPartesGantt(simulacao.filas), [
+    { de: local('2026-12-21T06:00'), ate: local('2026-12-21T12:00') },
+    { de: local('2026-12-21T13:00'), ate: local('2026-12-21T14:00') },
+  ])
+})
+
+test('saldos do recorte mantem PC separado de KG e identificam peso parcial', () => {
+  assert.deepEqual(resumirSaldoProducaoCarteira([
+    { unidade: 'PC', pendente: 80, pesoSaldoKg: 40 },
+    { unidade: 'KG', pendente: 14.25, pesoSaldoKg: 14.25 },
+    { unidade: 'PC', pendente: 10, pesoSaldoKg: null },
+    { unidade: 'PC', pendente: 0, pesoSaldoKg: 0 },
+    { unidade: 'PC', pendente: null, pesoSaldoKg: null },
+  ]), { pecas: 90, kg: 54.25, itensComPeso: 2, itensSemPeso: 1, pesoEstimado: true })
 })

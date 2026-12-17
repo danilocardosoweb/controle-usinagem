@@ -108,6 +108,23 @@ export function resumirRelatorioCarteira(itens) {
   return resumo
 }
 
+export function resumirSaldoProducaoCarteira(itens) {
+  const totais = { pecas: 0, kg: 0, itensComPeso: 0, itensSemPeso: 0, pesoEstimado: false }
+  for (const item of itens) {
+    if (!Number.isFinite(item.pendente) || item.pendente <= 0) continue
+    if (item.unidade === 'PC') totais.pecas += item.pendente
+    const kg = item.unidade === 'KG' ? item.pendente : item.pesoSaldoKg
+    if (!Number.isFinite(kg) || kg <= 0) {
+      totais.itensSemPeso++
+      continue
+    }
+    totais.kg += kg
+    totais.itensComPeso++
+    totais.pesoEstimado ||= item.unidade !== 'KG'
+  }
+  return { ...totais, kg: totais.itensComPeso ? arredondar(totais.kg) : null }
+}
+
 export async function consultarPedidosCarteira(db, signal) {
   const registros = []
   const limite = 500
