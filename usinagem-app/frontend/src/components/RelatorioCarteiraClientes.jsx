@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FaDownload } from 'react-icons/fa'
+import GanttCarteira from './GanttCarteira'
 import * as XLSX from 'xlsx'
 import { supabase } from '../config/supabase'
 import { filtrarCarteira, rotulosSituacaoCarteira, textoCarteira } from '../utils/carteiraExpedicao'
 import { formatarDataEntrega, sequenciaEntrega } from '../utils/entregaRomaneio'
-import { consultarPedidosCarteira, notaRitmoCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira } from '../utils/relatorioCarteira'
+import { consultarPedidosCarteira, notaRitmoCarteira, planilhasRelatorioCarteira, prepararRelatorioCarteira, resumirRelatorioCarteira, resumirSaldoProducaoCarteira } from '../utils/relatorioCarteira'
 
 const inicial = { cliente: '', busca: '', de: '', ate: '', situacao: '', prazo: '' }
 const tamanhoPagina = 50
@@ -50,6 +51,7 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
     (!filtros.prazo || i.prazo === filtros.prazo)
   ), [carteira, filtros])
   const total = useMemo(() => resumirRelatorioCarteira(itens), [itens])
+  const saldoProducao = useMemo(() => resumirSaldoProducaoCarteira(itens), [itens])
   const previsao = Object.values(total.unidades).reduce((r, u) => ({
     horas: r.horas + (u.horasProducao ?? 0), dias: r.dias + (u.diasProducao ?? 0),
     comPrazo: r.comPrazo + u.itensComPrazo, comSaldo: r.comSaldo + u.itensComSaldo,
@@ -154,7 +156,7 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
               </div>
             ))}
           </dl>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+          <div className="grid gap-4 rounded-lg border border-blue-200 bg-blue-50 p-4 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div>
               <h3 className="text-sm font-semibold text-blue-900">Tempo estimado para produzir o saldo</h3>
               <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
@@ -162,8 +164,24 @@ export default function RelatorioCarteiraClientes({ apontamentos, carregandoApon
               </p>
               <p className="mt-1 text-sm text-blue-900">{previsao.comPrazo} de {previsao.comSaldo} itens com saldo têm previsão{previsao.comPrazo < previsao.comSaldo ? ' · cobertura parcial' : ''}.</p>
             </div>
-            <p className="max-w-md text-sm text-blue-900">Um dia equivale a 18h50. Soma do tempo por item, sem considerar fila, paralelismo ou pausas.</p>
+            <div className="border-t border-blue-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+              <h3 className="text-sm font-semibold text-blue-900">Saldo em peças</h3>
+              <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">{qtd(saldoProducao.pecas)} PC</p>
+              <p className="mt-1 text-xs text-blue-900">Pedidos na unidade PC</p>
+            </div>
+            <div className="border-t border-blue-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+              <h3 className="text-sm font-semibold text-blue-900">Saldo em kg</h3>
+              <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+                {saldoProducao.kg !== null ? `${saldoProducao.pesoEstimado ? '≈ ' : ''}${qtd(saldoProducao.kg)} kg`
+                  : saldoProducao.itensSemPeso ? 'Sem peso calculado' : '0 kg'}
+              </p>
+              <p className="mt-1 text-xs text-blue-900">
+                {saldoProducao.itensSemPeso ? `${saldoProducao.kg !== null ? 'Parcial: ' : ''}${saldoProducao.itensSemPeso} item(ns) sem peso calculado`
+                  : saldoProducao.pesoEstimado ? 'Inclui o peso estimado das peças' : 'Saldo dos pedidos em KG'}
+              </p>
+            </div>
           </div>
+          {previsao.comSaldo > 0 && <GanttCarteira itens={itens} hoje={hoje} />}
           <div className="overflow-x-auto rounded-lg border bg-white">
             <table className="w-full whitespace-nowrap text-left text-sm">
               <caption className="px-3 py-2 text-left text-sm text-gray-700">

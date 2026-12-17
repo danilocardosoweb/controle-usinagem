@@ -1,10 +1,9 @@
 import { apontamentoUsinagemCarteira, chaveApontamentoCarteira, textoCarteira, unidadeCarteira } from './carteiraExpedicao.js'
+import { janelaHistoricaCarteira, minutosDiaCarteira } from './jornadaCarteira.js'
 
 const minuto = 60000
 const dia = 1440 * minuto
-const inicioTurno = 6 * 60 + 30
-const fimTurnos = 1440 + 80
-export const horasDiaCarteira = (fimTurnos - inicioTurno) / 60
+export const horasDiaCarteira = minutosDiaCarteira / 60
 const dataBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
 const ferramenta = produto => textoCarteira(produto).match(/^(?:EXP\d{3}|[A-Z]{2}\d{4})/)?.[0] || ''
 const chave = (...partes) => JSON.stringify(partes)
@@ -15,10 +14,12 @@ export function intervaloOperacionalCarteira(inicio, fim) {
   if (!Number.isFinite(de) || !Number.isFinite(ate) || ate <= de) return null
   const civil = dataBrasilia.format(de)
   let base = Date.parse(`${civil}T00:00:00-03:00`)
-  if (de < base + inicioTurno * minuto) base -= dia
+  if (de < base + janelaHistoricaCarteira(civil).inicio * minuto) base -= dia
+  const data = dataBrasilia.format(base)
+  const turno = janelaHistoricaCarteira(data)
   // Descartar intervalos que incluem tempo fora dos turnos: nao sabemos quanto foi produzido nesse trecho.
-  if (de < base + inicioTurno * minuto || ate > base + fimTurnos * minuto) return null
-  return { de, ate, data: dataBrasilia.format(base) }
+  if (de < base + turno.inicio * minuto || ate > base + turno.fim * minuto) return null
+  return { de, ate, data }
 }
 
 function contarHoras(registros) {

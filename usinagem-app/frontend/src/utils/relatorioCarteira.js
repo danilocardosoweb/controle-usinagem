@@ -2,13 +2,14 @@ import { montarCarteiraCliente, rotulosSituacaoCarteira, textoCarteira } from '.
 import { celulaExcelDataEntrega, sequenciaEntrega } from './entregaRomaneio.js'
 import { criarBuscaPesoLinear, estimarPesoApontamento } from './pesoExpedicao.js'
 import { criarBuscaRitmoCarteira, horasDiaCarteira } from './historicoRitmoCarteira.js'
+import { rotuloDiaCarteira, rotuloTurnosCarteira } from './jornadaCarteira.js'
 
 const dia = 86400000
 const dataMs = valor => Date.parse(`${valor}T00:00:00Z`)
 const arredondar = valor => Math.round(valor * 1000) / 1000
 const taxa = (atendido, pedido) => pedido > 0 ? atendido / pedido : null
 const dataBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
-export const notaRitmoCarteira = 'Até 30 dias com produção no histórico, sem o dia em andamento. Previsão: saldo ÷ produção por hora (mínimo de 30 min registrados). Dia equivalente: 18h50 (06:30–16:10 e 16:10–01:20), sem descontar pausas.'
+export const notaRitmoCarteira = `Até 30 dias com produção no histórico, sem o dia em andamento. Previsão: saldo ÷ produção por hora (mínimo de 30 min registrados). Dia equivalente: ${rotuloDiaCarteira} líquidos (${rotuloTurnosCarteira}; 1 h de almoço e 1 h de ceia).`
 
 function acumularDias(destino, dias) {
   for (const [data, quantidade] of dias) destino.set(data, (destino.get(data) || 0) + quantidade)
@@ -107,6 +108,23 @@ export function resumirRelatorioCarteira(itens) {
   return resumo
 }
 
+export function resumirSaldoProducaoCarteira(itens) {
+  const totais = { pecas: 0, kg: 0, itensComPeso: 0, itensSemPeso: 0, pesoEstimado: false }
+  for (const item of itens) {
+    if (!Number.isFinite(item.pendente) || item.pendente <= 0) continue
+    if (item.unidade === 'PC') totais.pecas += item.pendente
+    const kg = item.unidade === 'KG' ? item.pendente : item.pesoSaldoKg
+    if (!Number.isFinite(kg) || kg <= 0) {
+      totais.itensSemPeso++
+      continue
+    }
+    totais.kg += kg
+    totais.itensComPeso++
+    totais.pesoEstimado ||= item.unidade !== 'KG'
+  }
+  return { ...totais, kg: totais.itensComPeso ? arredondar(totais.kg) : null }
+}
+
 export async function consultarPedidosCarteira(db, signal) {
   const registros = []
   const limite = 500
@@ -147,7 +165,7 @@ export function planilhasRelatorioCarteira(itens) {
       ...unidades('Total do recorte', itens), ...Array.from(grupos, ([cliente, linhas]) => unidades(cliente, linhas)).flat(),
     ] },
     { nome: 'Itens da carteira', linhas: [
-      ['Cliente', 'Pedido/Seq', 'Pedido Cliente', 'Nº OP (pedido)', 'Produto', 'Data de Entrega', 'Unidade', 'Pedido', 'Produzido líquido', 'Saldo a produzir', 'Peso estimado do saldo (kg)', 'Excedente', 'Atendimento', 'Situação', 'Prazo', 'Dias de atraso', 'Motivo da revisão', 'Ritmo por hora', 'Horas estimadas', 'Dias equivalentes (18h50)', 'Dias no histórico', 'Base da previsão', 'Referência aproximada', 'Produtos na referência', 'Origem da unidade'],
+      ['Cliente', 'Pedido/Seq', 'Pedido Cliente', 'Nº OP (pedido)', 'Produto', 'Data de Entrega', 'Unidade', 'Pedido', 'Produzido líquido', 'Saldo a produzir', 'Peso estimado do saldo (kg)', 'Excedente', 'Atendimento', 'Situação', 'Prazo', 'Dias de atraso', 'Motivo da revisão', 'Ritmo por hora', 'Horas estimadas', `Dias equivalentes (${rotuloDiaCarteira})`, 'Dias no histórico', 'Base da previsão', 'Referência aproximada', 'Produtos na referência', 'Origem da unidade'],
       ...itens.map(i => [i.cliente || '', sequenciaEntrega(i), String(i.pedido_cliente ?? ''), String(i.nro_op ?? ''), i.produto || '',
         celulaExcelDataEntrega(i.dataEntrega), i.unidade, i.solicitado, i.situacao === 'revisar' ? null : i.produzido,
         i.pendente, peso(i.pesoSaldoKg), i.excedente, percentual(i.atendimento), rotulosSituacaoCarteira[i.situacao], i.prazo, i.atraso, i.motivo,

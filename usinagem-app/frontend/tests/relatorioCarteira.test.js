@@ -127,12 +127,15 @@ test('busca histórico antigo de pedidos fora da carteira e usa ferramenta como 
   assert.equal(itens[1].ritmoReferencia, true)
 })
 
-test('calendario operacional soma 18h50 e inclui madrugada no turno anterior', () => {
-  assert.equal(horasDiaCarteira * 60, 1130)
+test('jornada atual soma 16h27 e preserva a janela do historico anterior', () => {
+  assert.equal(Math.round(horasDiaCarteira * 60), 987)
   const inicio = '2026-12-09T01:00:00-03:00'
   assert.equal(intervaloOperacionalCarteira(inicio, '2026-12-09T01:20:00-03:00').data, '2026-12-08')
   assert.equal(intervaloOperacionalCarteira(inicio, '2026-12-09T01:21:00-03:00'), null)
   assert.ok(intervaloOperacionalCarteira('2026-12-08T16:00:00-03:00', '2026-12-08T17:00:00-03:00'))
+  assert.ok(intervaloOperacionalCarteira('2026-12-16T06:00:00-03:00', '2026-12-16T07:00:00-03:00'))
+  assert.equal(intervaloOperacionalCarteira('2026-12-17T00:05:00-03:00', '2026-12-17T00:27:00-03:00').data, '2026-12-16')
+  assert.equal(intervaloOperacionalCarteira('2026-12-17T00:05:00-03:00', '2026-12-17T00:28:00-03:00'), null)
 })
 
 test('nao estima saldo usando apenas um apontamento de quatro minutos', () => {
