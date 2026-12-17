@@ -1,4 +1,5 @@
 import { obterRackRomaneio, possuiQuantidadePositiva } from './itensRomaneio.js'
+import { eEstoqueCorte } from './estoqueCorte.js'
 
 export const chavePaleteEdicao = valor => String(valor ?? '').trim().toUpperCase().replace(/[\s-]+/g, '')
 const chaveCliente = valor => String(valor ?? '').trim().toUpperCase()
@@ -24,7 +25,7 @@ export function paletesDisponiveisEdicao(itens, cliente, reservas) {
   const alvo = chaveCliente(cliente)
   if (!alvo) return []
   return agruparPaletesEdicao(itens).filter(p => !reservas.has(p.codigo) && p.itens.every(i =>
-    chaveCliente(i.cliente) === alvo && !String(i.romaneio_numero ?? '').trim()))
+    chaveCliente(i.cliente) === alvo && !eEstoqueCorte(i) && !String(i.romaneio_numero ?? '').trim()))
 }
 
 export async function carregarItensEdicao(db, id, signal) {
