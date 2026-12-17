@@ -13,6 +13,7 @@ import CorrecaoApontamentoModal from '../components/CorrecaoApontamentoModal'
 import { useAuth } from '../contexts/AuthContext'
 import { isAdmin } from '../utils/auth'
 import { chavePaleteEdicao, podeEditarPaletes } from '../utils/editarPaletesRomaneio'
+import { eEstoqueCorte } from '../utils/estoqueCorte'
 import { criarBuscaPesoLinear, dadosPesoApontamento, estimarPesoApontamento, resumirPesoRomaneio, resumirPesos } from '../utils/pesoExpedicao'
 import { estimarPecasDoRack, formatarQuantidadesExpedicao, somarQuantidadeExpedicao, somarRacksExpedicao } from '../utils/quantidadesExpedicao'
 import CarteiraClienteExpedicao from '../components/CarteiraClienteExpedicao'
@@ -285,7 +286,7 @@ export default function Expedicao() {
         // Filtrar apontamentos de usinagem que têm rack_acabado preenchido
         const rackBase = a.rack_acabado || a.rackAcabado || a.rack_ou_pallet || a.rackOuPallet || ''
         const rackNormalizado = String(rackBase).trim().toUpperCase()
-        if (rackNormalizado.length === 0 || !(Number(a.quantidade) > 0)) return false
+        if (rackNormalizado.length === 0 || !(Number(a.quantidade) > 0) || eEstoqueCorte(a)) return false
         if (conflitosPorRack.has(normalizarBuscaPalete(rackNormalizado))) return false
 
         // Apenas racks que começam com USI
@@ -317,7 +318,7 @@ export default function Expedicao() {
         const rackBase = a.rack_acabado || a.rackAcabado || a.rack_ou_pallet || a.rackOuPallet || ''
         const rackNormalizado = String(rackBase).trim().toUpperCase()
         const temRack = rackNormalizado.length > 0
-        if (!temRack || !(Number(a.quantidade) > 0)) return false
+        if (!temRack || !(Number(a.quantidade) > 0) || eEstoqueCorte(a)) return false
         if (conflitosPorRack.has(normalizarBuscaPalete(rackNormalizado))) return false
         
         // Excluir racks que já foram expedidos ou marcados com romaneio_numero

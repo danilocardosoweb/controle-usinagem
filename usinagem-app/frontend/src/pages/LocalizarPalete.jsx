@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FaSearch } from 'react-icons/fa'
+import AlocarEstoqueCorte from '../components/AlocarEstoqueCorte'
 import { supabase } from '../config/supabase'
 import { unidadeCarteira } from '../utils/carteiraExpedicao'
 import { codigoPaleteBusca, consultarPalete } from '../utils/localizarPalete'
 
 const situacoes = {
   disponivel: ['Disponível para romaneio', 'Há saldo para expedir. Procure o palete em Racks Prontos.', 'emerald'],
+  estoque_corte: ['Em estoque de corte', 'O palete ainda não tem pedido e não está disponível para romaneio.', 'emerald'],
   expedido: ['Expedido', 'A saída deste palete consta em um romaneio expedido.', 'blue'],
   em_romaneio: ['Em romaneio', 'O palete já está vinculado e não está livre para outro romaneio.', 'blue'],
   conflito_clientes: ['Bloqueado por conflito de clientes', 'Há saldo de mais de um cliente no mesmo número.', 'amber'],
@@ -38,14 +40,16 @@ export default function LocalizarPalete() {
   const [resultado, setResultado] = useState(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
+  const [sucesso, setSucesso] = useState('')
   const controleRef = useRef(null)
   useEffect(() => () => controleRef.current?.abort(), [])
 
-  const pesquisar = async event => {
-    event.preventDefault()
+  const pesquisar = async (event, valor = busca) => {
+    event?.preventDefault()
+    if (event) setSucesso('')
     controleRef.current?.abort()
     setResultado(null)
-    const codigo = codigoPaleteBusca(busca)
+    const codigo = codigoPaleteBusca(valor)
     if (!codigo) {
       setCarregando(false)
       setErro('Informe um número de palete, como USI-2956 ou 2956.')
@@ -91,6 +95,7 @@ export default function LocalizarPalete() {
           </button>
         </div>
         {erro && <p role="alert" className="mt-3 text-sm text-red-700">{erro}</p>}
+        {sucesso && <p role="status" className="mt-3 text-sm font-semibold text-emerald-800">{sucesso}</p>}
       </form>
 
       <div aria-live="polite" aria-busy={carregando}>
@@ -105,6 +110,14 @@ export default function LocalizarPalete() {
                 <Link to="/expedicao" className="mt-3 inline-block text-sm font-semibold underline">Abrir Racks e romaneios</Link>
               )}
             </section>
+
+            {resultado.situacao === 'estoque_corte' && (
+              <AlocarEstoqueCorte key={resultado.codigo} resultado={resultado} onAlocado={pedido => {
+                setSucesso(`Palete ${resultado.codigo} alocado ao pedido ${pedido}.`)
+                setBusca(resultado.codigo)
+                pesquisar(null, resultado.codigo)
+              }} />
+            )}
 
             {resultado.vinculos.length > 0 && (
               <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
