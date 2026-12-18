@@ -8,6 +8,7 @@ import PaletesEstoqueModal from '../components/PaletesEstoqueModal'
 import * as XLSX from 'xlsx'
 import { useAuth } from '../contexts/AuthContext'
 import { isVisualizador } from '../utils/auth'
+import { correspondeAcabamentoEstoque } from '../utils/acabamentoEstoque'
 
 export default function Estoque() {
   const { user } = useAuth()
@@ -80,6 +81,7 @@ export default function Estoque() {
   const [erroBaixa, setErroBaixa] = useState('')
 
   const [filtroProduto, setFiltroProduto] = useState('')
+  const [filtroAcabamento, setFiltroAcabamento] = useState('todos')
   const [somenteComSaldo, setSomenteComSaldo] = useState(true)
   const [somenteAbaixoMin, setSomenteAbaixoMin] = useState(false)
   const [ordemAcabados, setOrdemAcabados] = useState('alerta')
@@ -418,6 +420,7 @@ export default function Estoque() {
       const produto = String(r.produto || '')
       const produtoOk = !q || produto.toLowerCase().includes(q)
       if (!produtoOk) return false
+      if (!correspondeAcabamentoEstoque(produto, filtroAcabamento)) return false
       if (somenteComSaldo && Number(r.saldo || 0) <= 0) return false
       if (somenteAbaixoMin && !(Number(r.min || 0) > 0 && Number(r.saldo || 0) < Number(r.min || 0))) return false
       return true
@@ -435,7 +438,7 @@ export default function Estoque() {
     }
     const sorter = sorters[ordemAcabados] || sorters.alerta
     return [...base].sort(sorter)
-  }, [estoquePorProduto, filtroProduto, somenteComSaldo, somenteAbaixoMin, ordemAcabados])
+  }, [estoquePorProduto, filtroProduto, filtroAcabamento, somenteComSaldo, somenteAbaixoMin, ordemAcabados])
 
   const insumosFiltrados = useMemo(() => {
     const saldoMap = {}
@@ -501,13 +504,13 @@ export default function Estoque() {
 
   const qFiltroProduto = String(filtroProduto || '').trim().toLowerCase()
   const giroPeriodoFiltrado = useMemo(() => {
-    if (!qFiltroProduto) return giroPeriodo
+    if (!qFiltroProduto && filtroAcabamento === 'todos') return giroPeriodo
     const out = {}
     Object.entries(giroPeriodo).forEach(([prod, qtd]) => {
-      if (String(prod || '').toLowerCase().includes(qFiltroProduto)) out[prod] = qtd
+      if (prod.toLowerCase().includes(qFiltroProduto) && correspondeAcabamentoEstoque(prod, filtroAcabamento)) out[prod] = qtd
     })
     return out
-  }, [giroPeriodo, qFiltroProduto])
+  }, [giroPeriodo, qFiltroProduto, filtroAcabamento])
 
   const produtosMaisSaemFiltrado = useMemo(() => {
     const list = Object.entries(giroPeriodoFiltrado).map(([produto, qtd]) => ({ produto, qtd }))
@@ -1008,10 +1011,19 @@ export default function Estoque() {
               </div>
             </div>
             <div className="p-4 border-b bg-white">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="md:col-span-2">
                   <label className="block text-xs text-gray-600">Buscar produto</label>
                   <input className="w-full border rounded px-2 py-1" value={filtroProduto} onChange={(e)=>setFiltroProduto(e.target.value)} placeholder="Ex: TP8329..." />
+                </div>
+                <div>
+                  <label htmlFor="estoque-filtro-acabamento" className="block text-xs text-gray-600">Acabamento</label>
+                  <select id="estoque-filtro-acabamento" className="w-full border rounded px-2 py-1" value={filtroAcabamento} onChange={(e) => setFiltroAcabamento(e.target.value)}>
+                    <option value="todos">Todos os acabamentos</option>
+                    <option value="natural">Naturais</option>
+                    <option value="pintado">Pintados</option>
+                    <option value="nao_identificado">Não identificado</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs text-gray-600">Ordenar</label>
